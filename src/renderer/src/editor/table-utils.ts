@@ -1,3 +1,11 @@
+import { applyCellBgToRaw, stripCellInlineMarkup } from './color-palette'
+import {
+  defaultSerialHeader,
+  detectSourceSerialColumns,
+  renumberSourceColumn,
+  renumberSourceTableLines
+} from './table-serial'
+
 /**
  * Markdown 表格解析与结构操作（表格悬浮工具栏的数据层）。
  * 识别"行首为 | 的连续块，第二行为分隔行"的松散表格；单元格内的 \| 视为
@@ -33,6 +41,9 @@ export type TableOp =
   | { kind: 'col-move-right' }
   | { kind: 'align'; how: 'left' | 'center' | 'right' | 'none' }
   | { kind: 'col-sort'; dir: 'asc' | 'desc' }
+  | { kind: 'col-renumber' }
+  | { kind: 'col-add-serial' }
+  | { kind: 'cell-bg'; color: string | null; span?: TableSpan | null }
   | { kind: 'format-table' }
   | { kind: 'table-delete' }
 
@@ -185,6 +196,8 @@ export function applyTableOp(
   const idx = info.cursorLine - info.startLine // 块内 0 基行；1 = 分隔行
   const colCount = info.colCount
   const emptyRow = (): string => joinCells(new Array(colCount).fill(''))
+  // 变更前快照序号列：行增删、行移动与按其他列排序后自动保持 1..N 连续
+  const serialCols = detectSourceSerialColumns(lines)
 
   // 每行在第 at 个位置插入/删除一个单元格
   // 补齐只到 colCount：最右列「右侧插入」时 at === colCount，若补到 at+1 会
@@ -204,16 +217,19 @@ export function applyTableOp(
       // 表头/分隔行之上不可插入（菜单已禁用；直接调用也按不可执行处理）
       if (idx <= 1) return null
       lines.splice(idx, 0, emptyRow())
+      renumberSourceTableLines(lines, serialCols)
       return { lines, cursorLine: idx, cursorCol: Math.min(info.colIndex, colCount - 1) }
     }
     case 'row-below': {
       const at = idx <= 1 ? 2 : idx + 1
       lines.splice(at, 0, emptyRow())
+      renumberSourceTableLines(lines, serialCols)
       return { lines, cursorLine: at, cursorCol: Math.min(info.colIndex, colCount - 1) }
     }
     case 'row-delete': {
       if (idx <= 1) return null // 表头/分隔行不可删
       lines.splice(idx, 1)
+      renumberSourceTableLines(lines, serialCols)
       const cl = Math.min(idx, lines.length - 1)
       return { lines, cursorLine: cl, cursorCol: Math.min(info.colIndex, colCount - 1) }
     }
@@ -223,6 +239,7 @@ export function applyTableOp(
       const to = Math.min(lines.length - 1, op.to)
       if (from > to || to - from + 1 >= lines.length - 2) return null
       lines.splice(from, to - from + 1)
+      renumberSourceTableLines(lines, serialCols)
       return {
         lines,
         cursorLine: Math.min(from, lines.length - 1),
@@ -248,6 +265,7 @@ export function applyTableOp(
       const tmp = lines[idx - 1]
       lines[idx - 1] = lines[idx]
       lines[idx] = tmp
+      renumberSourceTableLines(lines, serialCols)
       return { lines, cursorLine: idx - 1, cursorCol: Math.min(info.colIndex, colCount - 1) }
     }
     case 'row-down': {
@@ -255,6 +273,7 @@ export function applyTableOp(
       const tmp = lines[idx + 1]
       lines[idx + 1] = lines[idx]
       lines[idx] = tmp
+      renumberSourceTableLines(lines, serialCols)
       return { lines, cursorLine: idx + 1, cursorCol: Math.min(info.colIndex, colCount - 1) }
     }
     case 'col-left': {
@@ -333,7 +352,7 @@ export function applyTableOp(
       const col = Math.min(info.colIndex, colCount - 1)
       const keyOf = (line: string): string => {
         const cells = splitCells(line)
-        return cells[Math.min(col, cells.length - 1)] ?? ''
+        return stripCellInlineMarkup(cells[Math.min(col, cells.length - 1)] ?? '')
       }
       const curLine = lines[Math.max(2, idx)]
       const body = lines.slice(2)
@@ -341,7 +360,50 @@ export function applyTableOp(
       const sorted = [...body].sort((l1, l2) => mul * cellSortCmp(keyOf(l1), keyOf(l2)))
       const out = [lines[0], lines[1], ...sorted]
       const cursorLine = Math.max(2, out.indexOf(curLine))
+      // 按其他列排序时自动重排序号列；用户显式按序号列本身降序时尊重降序意图不反改回升序
+      renumberSourceTableLines(out, serialCols, op.dir === 'desc' ? col : undefined)
       return { lines: out, cursorLine, cursorCol: col }
+    }
+    case 'col-renumber': {
+      const col = Math.min(info.colIndex, colCount - 1)
+      renumberSourceColumn(lines, col)
+      return { lines, cursorLine: idx, cursorCol: col }
+    }
+    case 'col-add-serial': {
+      const header = defaultSerialHeader()
+      for (let i = 0; i < lines.length; i++) {
+        const indent = /^[ \t]*/.exec(lines[i])?.[0] ?? ''
+        const cells = splitCells(lines[i])
+        while (cells.length < colCount) cells.push(i === 1 ? '---' : '')
+        const added = i === 0 ? header : i === 1 ? '---' : String(i - 1)
+        cells.splice(0, 0, added)
+        lines[i] = `${indent}${joinCells(cells)}`
+      }
+      return { lines, cursorLine: idx, cursorCol: 0 }
+    }
+    case 'cell-bg': {
+      const span = op.span
+      const rFrom = span ? Math.max(0, span.rowFrom) : idx
+      const rTo = span ? Math.min(lines.length - 1, span.rowTo) : idx
+      const cFrom = span ? Math.max(0, span.colFrom) : info.colIndex
+      const cTo = span ? Math.min(colCount - 1, span.colTo) : info.colIndex
+      let touched = false
+      for (let r = rFrom; r <= rTo; r++) {
+        if (r === 1 || r < 0 || r >= lines.length) continue // 跳过分隔行
+        const indent = /^[ \t]*/.exec(lines[r])?.[0] ?? ''
+        const cells = splitCells(lines[r])
+        while (cells.length < colCount) cells.push('')
+        for (let c = cFrom; c <= cTo && c < cells.length; c++) {
+          const next = applyCellBgToRaw(cells[c], op.color)
+          if (next !== cells[c]) {
+            cells[c] = next
+            touched = true
+          }
+        }
+        lines[r] = `${indent}${joinCells(cells)}`
+      }
+      if (!touched) return null
+      return { lines, cursorLine: idx, cursorCol: Math.min(info.colIndex, colCount - 1) }
     }
     case 'table-delete':
       return { lines: [], cursorLine: 0, cursorCol: 0 }

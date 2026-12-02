@@ -23,6 +23,15 @@ import {
   pmCodeLangAt,
   pmFormatCodeBlock
 } from './code-format'
+import { isCustomColorPicking } from './color-palette'
+import {
+  cmApplyTextColor,
+  cmCurrentTextColor,
+  pmApplyTextColor,
+  pmCurrentTextColor,
+  snapshotPmTextColorTarget,
+  type PmColorTargetSnapshot
+} from './text-color'
 import { useUiStore } from '@/stores/ui'
 
 /**
@@ -41,6 +50,8 @@ export interface TextMenuItem {
   /** 右侧展示的快捷键（展示用，动作不走它） */
   accel?: string
   disabled?: boolean
+  /** 颜色选择子面板（hover 弹出调色板，不走普通 children 列表） */
+  colorKind?: 'text'
   /** 子菜单（插入命令 / 段落转换） */
   children?: TextMenuItem[]
 }
@@ -51,8 +62,38 @@ export const textMenu = reactive({
   y: 0,
   /** 打开菜单时捕捉的编辑器（剪贴板/转换/插入都用它） */
   target: 'pm' as 'pm' | 'cm',
+  /** 打开菜单时选区/光标当前的文字颜色 */
+  activeTextColor: null as string | null,
   items: [] as TextMenuItem[]
 })
+
+let savedPmColorSnap: PmColorTargetSnapshot | null = null
+
+export function snapshotTextMenuColorTarget(): void {
+  if (textMenu.target !== 'pm') return
+  const v = livePm()
+  savedPmColorSnap = v ? snapshotPmTextColorTarget(v.state) : null
+}
+
+export function runTextMenuColor(color: string | null): void {
+  const snap = savedPmColorSnap
+  savedPmColorSnap = null
+  const target = textMenu.target
+  closeTextMenu()
+  if (target === 'pm') {
+    const v = livePm()
+    if (v) {
+      pmApplyTextColor(v, color, snap)
+      v.focus()
+    }
+  } else {
+    const v = liveCm()
+    if (v) {
+      cmApplyTextColor(v, color)
+      v.focus()
+    }
+  }
+}
 
 export function closeTextMenu(): void {
   textMenu.open = false
@@ -161,6 +202,7 @@ function buildItems(target: 'pm' | 'cm'): TextMenuItem[] {
   const groups: TextMenuItem[] = [
     ...clipboard,
     { id: 'sep1', label: '-' },
+    { id: 'textColor', label: tl('color.textColor'), colorKind: 'text' },
     { id: 'para', label: t('ctx.paraConvert'), children: paraItems }
   ]
   // 列表项内：整项上移/下移（6.1，Ctrl+Shift+↑/↓ 同语义）
@@ -480,6 +522,17 @@ export function initTextContextMenu(): void {
       }
     }
     textMenu.target = target
+    textMenu.activeTextColor =
+      target === 'pm'
+        ? (() => {
+            const v = livePm()
+            return v ? pmCurrentTextColor(v.state) : null
+          })()
+        : (() => {
+            const v = liveCm()
+            return v ? cmCurrentTextColor(v) : null
+          })()
+    savedPmColorSnap = null
     textMenu.items = buildItems(target)
     textMenu.x = e.clientX
     textMenu.y = e.clientY
@@ -487,7 +540,7 @@ export function initTextContextMenu(): void {
     e.preventDefault()
   })
   document.addEventListener('mousedown', (e) => {
-    if (!textMenu.open) return
+    if (!textMenu.open || isCustomColorPicking()) return
     // .ctx-submenu 是 Teleport 到 body 的独立浮层，不在 .ctx-menu 里，必须一并排除
     // ——否则点子菜单项时菜单先被关闭，按钮随 v-if 移除，click 事件丢失（表现为「点了没反应」）
     if ((e.target as HTMLElement | null)?.closest?.('.ctx-menu, .ctx-submenu')) return

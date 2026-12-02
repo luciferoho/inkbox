@@ -28,11 +28,8 @@ import {
 import {
   gfm,
   toggleStrikethroughCommand,
-  addRowBeforeCommand,
-  addRowAfterCommand,
   addColBeforeCommand,
   addColAfterCommand,
-  selectRowCommand,
   selectColCommand,
   selectTableCommand,
   deleteSelectedCellsCommand,
@@ -44,6 +41,7 @@ import { history } from '@milkdown/kit/plugin/history'
 import { replaceAll, $prose, callCommand } from '@milkdown/kit/utils'
 import { NodeSelection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
 import { Fragment, Slice, type Node as PMNode } from '@milkdown/kit/prose/model'
+import { addRowAfter, addRowBefore, deleteRow } from '@milkdown/kit/prose/tables'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { lift } from '@milkdown/kit/prose/commands'
 import { liftListItem, sinkListItem } from '@milkdown/kit/prose/schema-list'
@@ -98,6 +96,21 @@ import { pmTableSpan, registerPmTableExecutor, type TableMenuAction } from '@/ed
 import { registerPmSmartPaste } from '@/editor/paste-smart'
 import { cellSelectionClipboard } from '@/editor/table-cell-copy'
 import { normalizeTables, cellSortCmp, gfmTable } from '@/editor/table-utils'
+import {
+  applyPmSerialRenumber,
+  detectPmSerialColumns,
+  insertPmSerialColumn,
+  renumberPmColumn
+} from '@/editor/table-serial'
+import {
+  styledTableCellSchema,
+  styledTableHeaderSchema,
+  pmCurrentCellBg,
+  setPmCellBg,
+  snapshotPmCellPositions
+} from '@/editor/wysiwyg-table-style'
+import { isCustomColorPicking, lastCellBgColor } from '@/editor/color-palette'
+import ColorPalettePanel from '@/components/chrome/ColorPalettePanel.vue'
 import { writeClipboard } from '@/editor/code-copy'
 import { createElementToolbar, findTableSelection, type ElToolbarState } from '@/editor/pm-element-toolbar'
 import { createCodeblockChromePlugin, openLangEditorFor } from '@/editor/pm-codeblock-chrome'
@@ -147,6 +160,7 @@ import {
   tocView,
   tocUpdatePlugin,
   htmlSpanSchema,
+  textColorSchema,
   htmlTableSchema,
   htmlTableView,
   htmlBlockSyncPlugin,
@@ -634,9 +648,10 @@ function handleKeys(view: EditorView, event: KeyboardEvent): boolean {
     return pmDuplicate(view)
   }
 
-  /* 表格内 Ctrl+Enter：下方插入一行（Typora 同键位） */  if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key === 'Enter' && inTable(state)) {
+  /* 表格内 Ctrl+Enter：下方插入一行（Typora 同键位；序号列自动重排） */
+  if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key === 'Enter' && inTable(state)) {
     event.preventDefault()
-    elTable(callCommand(addRowAfterCommand.key))
+    pmAddRowWithSerial(view, false)
     return true
   }
 
@@ -666,8 +681,13 @@ function handleKeys(view: EditorView, event: KeyboardEvent): boolean {
         const view2 = getView()
         const moved = !!view2 && !!before && view2.state.selection !== before
         if (!moved && view2 && meta) {
-          elTable(callCommand(addRowAfterCommand.key))
-          selectPmTableCell(getView() ?? view2, meta.pos, meta.row + 1, 0)
+          const added = pmAddRowWithSerial(view2, false)
+          const v3 = getView() ?? view2
+          const tbl = v3.state.doc.nodeAt(meta.pos)
+          const colCount = tbl && tbl.childCount > 0 ? tbl.child(0).childCount : 1
+          // 首列为自动序号列时自动填入新序号，并把光标直接落到第 2 列便于续写
+          const targetCol = added.serialCols.has(0) && colCount >= 2 ? 1 : 0
+          selectPmTableCell(v3, meta.pos, meta.row + 1, targetCol)
         }
       }
       return true
@@ -2110,15 +2130,47 @@ function elImageDelete(): void {  const t = elToolbar.value
   })
 }
 
-/* 表格:走 Milkdown gfm 命令(先选中行列/全表,再删) */
+/* 表格:走 prosemirror-tables 原语 + 序号列单事务自动重排 */
 function elTable(action: Parameters<Editor['action']>[0]): void {
   if (editor) editor.action(action)
 }
+
+/** 表格上方/下方插行 + 序号列自动重排（合在同一事务，一次 Ctrl+Z 完整撤销） */
+function pmAddRowWithSerial(
+  view: EditorView,
+  before: boolean
+): { ok: boolean; serialCols: ReturnType<typeof detectPmSerialColumns> } {
+  const meta = findTableSelection(view)
+  const table = meta ? view.state.doc.nodeAt(meta.pos) : null
+  if (!meta || !table || table.type.name !== 'table') return { ok: false, serialCols: new Map() }
+  if (before && meta.row === 0) return { ok: false, serialCols: new Map() }
+  const serialCols = detectPmSerialColumns(table)
+  const cmd = before ? addRowBefore : addRowAfter
+  const ok = cmd(view.state, (tr) => {
+    applyPmSerialRenumber(tr, meta.pos, serialCols)
+    view.dispatch(tr.scrollIntoView())
+  })
+  return { ok, serialCols }
+}
+
+/** 删除当前行 + 序号列自动重排（合在同一事务，一次 Ctrl+Z 完整撤销） */
+function pmDeleteRowWithSerial(view: EditorView): boolean {
+  const meta = findTableSelection(view)
+  const table = meta ? view.state.doc.nodeAt(meta.pos) : null
+  if (!meta || !table || table.type.name !== 'table' || !meta.canDeleteRow) return false
+  const serialCols = detectPmSerialColumns(table)
+  const ok = deleteRow(view.state, (tr) => {
+    applyPmSerialRenumber(tr, meta.pos, serialCols)
+    view.dispatch(tr.scrollIntoView())
+  })
+  if (ok) collapseTableSelection(view, meta.row, meta.col)
+  return ok
+}
+
 function elTableAddRow(before: boolean): void {
-  const t = elToolbar.value
-  // 表头之上不允许插入（与右键菜单一致）
-  if (before && t && t.row === 0) return
-  elTable(callCommand((before ? addRowBeforeCommand : addRowAfterCommand).key))
+  const view = getView()
+  if (!view) return
+  pmAddRowWithSerial(view, before)
 }
 function elTableAddCol(left: boolean): void {
   elTable(callCommand((left ? addColBeforeCommand : addColAfterCommand).key))
@@ -2152,13 +2204,9 @@ function collapseTableSelection(view: EditorView, row: number, col: number): voi
   view.dispatch(view.state.tr.setSelection(TextSelection.near($pos)).scrollIntoView())
 }
 function elTableDeleteRow(): void {
-  const t = elToolbar.value
   const view = getView()
-  if (!t || !view) return
-  // selectRow/Col 的 pos 必须是单元格内位置：传表格起点会找不到表格导致命令空转
-  elTable(callCommand(selectRowCommand.key, { index: t.row, pos: view.state.selection.from }))
-  elTable(callCommand(deleteSelectedCellsCommand.key))
-  collapseTableSelection(view, t.row, t.col)
+  if (!view) return
+  pmDeleteRowWithSerial(view)
 }
 function elTableDeleteCol(): void {
   const t = elToolbar.value
@@ -2167,6 +2215,80 @@ function elTableDeleteCol(): void {
   elTable(callCommand(selectColCommand.key, { index: t.col, pos: view.state.selection.from }))
   elTable(callCommand(deleteSelectedCellsCommand.key))
   collapseTableSelection(view, t.row, t.col)
+}
+function elTableRenumberCol(): void {
+  const t = elToolbar.value
+  const view = getView()
+  if (!t || !view) return
+  renumberPmColumn(view, t.pos, t.col)
+}
+
+/* 表格浮层工具条的单元格填充色弹层 */
+const elCellBgOpen = ref(false)
+const elCellBgPos = ref({ left: 0, top: 0 })
+const elCellBgPop = ref<HTMLElement | null>(null)
+const elCellBgActive = ref<string | null>(null)
+let elCellBgSnap: number[] | null = null
+
+watch(elToolbar, (st) => {
+  if (!st || st.kind !== 'table') {
+    if (!isCustomColorPicking()) elCellBgOpen.value = false
+    return
+  }
+  const view = getView()
+  elCellBgActive.value = view ? pmCurrentCellBg(view.state) : null
+})
+
+async function toggleElCellBgMenu(evt: MouseEvent): Promise<void> {
+  if (elCellBgOpen.value) {
+    elCellBgOpen.value = false
+    return
+  }
+  const view = getView()
+  elCellBgActive.value = view ? pmCurrentCellBg(view.state) : null
+  const btn = evt.currentTarget as HTMLElement | null
+  const r = btn?.getBoundingClientRect()
+  const left = r ? r.left : evt.clientX
+  let top = r ? r.bottom + 4 : evt.clientY
+  elCellBgPos.value = { left, top }
+  elCellBgOpen.value = true
+  await nextTick()
+  const pop = elCellBgPop.value
+  if (!pop) return
+  const pr = pop.getBoundingClientRect()
+  const PAD = 8
+  const finalLeft = Math.max(PAD, Math.min(left, window.innerWidth - pr.width - PAD))
+  if (top + pr.height > window.innerHeight - PAD) {
+    top = Math.max(PAD, (r ? r.top : top) - 4 - pr.height)
+  }
+  elCellBgPos.value = { left: finalLeft, top }
+}
+
+function onElCellBgCustomOpen(): void {
+  const view = getView()
+  elCellBgSnap = view ? snapshotPmCellPositions(view.state) : null
+}
+
+function onElCellBgSelect(color: string | null): void {
+  const snap = elCellBgSnap
+  elCellBgSnap = null
+  elCellBgOpen.value = false
+  const view = getView()
+  if (!view) return
+  setPmCellBg(view, color, snap)
+  elCellBgActive.value = pmCurrentCellBg(view.state)
+  view.focus()
+}
+
+function onDocMousedownElCellBg(e: MouseEvent): void {
+  if (!elCellBgOpen.value || isCustomColorPicking()) return
+  const target = e.target as HTMLElement | null
+  if (target?.closest?.('.el-cell-bg-pop, .el-cell-bg-btn')) return
+  elCellBgOpen.value = false
+}
+
+function onWinBlurElCellBg(): void {
+  if (!isCustomColorPicking()) elCellBgOpen.value = false
 }
 /* gfm 的 setAlignCommand 在本 schema 下返回成功但属性不落盘，
    这里直接给整列逐格 setNodeMarkup（markdown 分隔行读表头 alignment） */
@@ -2232,18 +2354,21 @@ function movePmColumn(
 }
 
 /** 批量删行（多选矩形覆盖的数据行）：表头不可删，至少留一行数据（schema 要求
- *  table_row+）。单事务，一次 Ctrl+Z 恢复 */
+ *  table_row+）。单事务（含序号列自动重排），一次 Ctrl+Z 恢复 */
 function deletePmRows(view: EditorView, tablePos: number, top: number, bottom: number): boolean {
   const table = view.state.doc.nodeAt(tablePos)
   if (!table || table.type.name !== 'table') return false
   const first = Math.max(top, 1)
   const last = Math.min(bottom, table.childCount)
   if (first >= last || last - first >= table.childCount - 1) return false
+  const serialCols = detectPmSerialColumns(table)
   let from = tablePos + 1
   for (let i = 0; i < first; i++) from += table.child(i).nodeSize
   let to = from
   for (let i = first; i < last; i++) to += table.child(i).nodeSize
-  view.dispatch(view.state.tr.delete(from, to).scrollIntoView())
+  const tr = view.state.tr.delete(from, to)
+  applyPmSerialRenumber(tr, tablePos, serialCols)
+  view.dispatch(tr.scrollIntoView())
   selectPmTableCell(view, tablePos, Math.min(first, table.childCount - (last - first) - 1), 0)
   return true
 }
@@ -2292,6 +2417,7 @@ function movePmRow(
   if (from < 1 || to < 1 || from === to || from >= table.childCount || to >= table.childCount) {
     return false
   }
+  const serialCols = detectPmSerialColumns(table)
   const rowPos = (idx: number): number => {
     let p = tablePos + 1
     for (let i = 0; i < idx; i++) p += table.child(i).nodeSize
@@ -2309,6 +2435,7 @@ function movePmRow(
     tr.replaceWith(posFrom, posFrom + rowFrom.nodeSize, rowTo)
     tr.replaceWith(posTo, posTo + rowTo.nodeSize, rowFrom)
   }
+  applyPmSerialRenumber(tr, tablePos, serialCols)
   if (!recordHistory) tr.setMeta('addToHistory', false)
   view.dispatch(scroll ? tr.scrollIntoView() : tr)
   return true
@@ -2400,12 +2527,13 @@ function startRowDrag(view: EditorView, table: HTMLTableElement, startRow: numbe
   const onUp = (): void => {
     if (active && moved && cur !== startRow) {
       const curNode = view.state.doc.nodeAt(tablePos)
-      if (curNode && curNode.type.name === 'table' && curNode.nodeSize === startNode.nodeSize) {
+      if (curNode && curNode.type.name === 'table' && curNode.childCount === startNode.childCount) {
+        // 先无历史回滚到拖拽前快照，再将拖拽结果（含重排后的序号）作为单一历史项提交
         const back = view.state.tr
         back.replaceWith(tablePos, tablePos + curNode.nodeSize, startNode)
         back.setMeta('addToHistory', false)
         view.dispatch(back)
-        movePmRow(view, tablePos, startRow, cur, { recordHistory: true, scroll: false })
+        view.dispatch(view.state.tr.replaceWith(tablePos, tablePos + startNode.nodeSize, curNode))
       }
     }
     cleanup()
@@ -2484,14 +2612,13 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
       return v ? pmToggleLink(v) : false
     }
     case 'row-above': {
-      // 表头之上不可插入（菜单已禁用；命令层同样拒绝）
       const view = getView()
-      const meta = view ? findTableSelection(view) : null
-      if (!meta || meta.row === 0) return false
-      return run(() => elTable(callCommand(addRowBeforeCommand.key)))
+      return view ? pmAddRowWithSerial(view, true).ok : false
     }
-    case 'row-below':
-      return run(() => elTable(callCommand(addRowAfterCommand.key)))
+    case 'row-below': {
+      const view = getView()
+      return view ? pmAddRowWithSerial(view, false).ok : false
+    }
     case 'col-left':
       return run(() => elTable(callCommand(addColBeforeCommand.key)))
     case 'col-right':
@@ -2509,9 +2636,10 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
       if (span && action === 'col-delete' && span.right - span.left > 1) {
         return deletePmCols(view, span.pos, span.top, span.left, span.right)
       }
+      if (action === 'row-delete') {
+        return pmDeleteRowWithSerial(view)
+      }
       if (action === 'table-delete') elTable(callCommand(selectTableCommand.key))
-      else if (action === 'row-delete')
-        elTable(callCommand(selectRowCommand.key, { index: t.row, pos: view.state.selection.from }))
       else elTable(callCommand(selectColCommand.key, { index: t.col, pos: view.state.selection.from }))
       elTable(callCommand(deleteSelectedCellsCommand.key))
       if (action !== 'table-delete') collapseTableSelection(view, t.row, t.col)
@@ -2569,12 +2697,14 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
     case 'col-sort-asc':
     case 'col-sort-desc': {
       // 按列排序（6.4c）：数据行按右键列单元格文本重排（数值感知），表头不动，
-      // 光标/选区跟随；整表节点一次替换 = 单事务可撤销
+      // 光标/选区跟随；整表节点一次替换 = 单事务可撤销（自动重排序号列，但对
+      // 序号列自身显式降序时尊重降序意图）
       const view = getView()
       const meta = view ? findTableSelection(view) : null
       if (!view || !meta) return false
       const table = view.state.doc.nodeAt(meta.pos)
       if (!table || table.childCount < 2) return false
+      const serialCols = detectPmSerialColumns(table)
       const col = Math.min(meta.col, table.child(0).childCount - 1)
       const text = (row: PMNode, c: number): string =>
         row.child(Math.min(c, row.childCount - 1))?.textContent.trim() ?? ''
@@ -2590,8 +2720,19 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
         meta.pos + table.nodeSize,
         table.copy(Fragment.fromArray([table.child(0), ...data]))
       )
+      applyPmSerialRenumber(tr, meta.pos, serialCols, action === 'col-sort-desc' ? col : undefined)
       view.dispatch(tr.scrollIntoView())
       return true
+    }
+    case 'col-renumber': {
+      const view = getView()
+      const meta = view ? findTableSelection(view) : null
+      return view && meta ? renumberPmColumn(view, meta.pos, meta.col) : false
+    }
+    case 'col-add-serial': {
+      const view = getView()
+      const pos = tablePos ?? (view ? findTableSelection(view)?.pos : undefined)
+      return view && pos != null ? insertPmSerialColumn(view, pos) : false
     }
     case 'copy-table':
     case 'to-text': {
@@ -2603,25 +2744,31 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
       const node = view.state.doc.nodeAt(pos)
       if (!node || node.type.name !== 'table') return false
       const rows: string[][] = []
+      const plainRows: string[][] = []
       let aligns: (string | null)[] = []
       node.forEach((row, _off, rowIndex) => {
         const cells: string[] = []
+        const plains: string[] = []
         const rowAligns: (string | null)[] = []
         row.forEach((cell) => {
-          cells.push(cell.textContent.trim())
+          const txt = cell.textContent.trim()
+          const bg = typeof cell.attrs.bg === 'string' && cell.attrs.bg ? cell.attrs.bg : null
+          plains.push(txt)
+          cells.push(bg ? (txt ? `<!-- bg:${bg} -->${txt}` : `<!-- bg:${bg} -->`) : txt)
           rowAligns.push((cell.attrs.alignment as string | null) ?? null)
         })
         if (rowIndex === 0) aligns = rowAligns
         rows.push(cells)
+        plainRows.push(plains)
       })
       if (action === 'copy-table') {
-        // 必须带表头分隔行，否则粘回去只是带竖线的普通段落（不是表格）
+        // 必须带表头分隔行，否则粘回去只是带竖线的普通段落（不是表格）；同时保留单元格填充色
         void writeClipboard(gfmTable(rows, aligns))
         return true
       }
-      // 转文本：表格 → 每行一段、制表符分隔单元格（不可逆）
+      // 转文本：表格 → 每行一段、制表符分隔单元格（不可逆，输出纯文本）
       const schema = view.state.schema
-      const paras = rows.map((cells) => {
+      const paras = plainRows.map((cells) => {
         const text = cells.join('\t')
         return schema.nodes.paragraph.create(null, text ? schema.text(text) : undefined)
       })
@@ -2688,6 +2835,8 @@ onMounted(() => {
     { passive: true, capture: true }
   )
   window.addEventListener('keydown', onWinKeydown)
+  document.addEventListener('mousedown', onDocMousedownElCellBg, true)
+  window.addEventListener('blur', onWinBlurElCellBg)
   onFindStatus(syncFindStatus)
   // 重挂载（从其它模式切回）恢复：锚先置 pending（初始图片加载期间即可钉住），
   // create 完成后精确对齐
@@ -2752,6 +2901,9 @@ onMounted(() => {
     .use(commonmark)
     .use(styledImageSchema)
     .use(gfm)
+    // 表格单元格填充颜色（<!-- bg:#xxxxxx --> 持久化，扩展 table_cell / table_header）
+    .use(styledTableCellSchema)
+    .use(styledTableHeaderSchema)
     // KaTeX 数学：schema → 视图 → 输入规则（顺序无强约束，均需 .use 挂载）
     .use(mathInlineSchema)
     .use(mathBlockSchema)
@@ -2792,8 +2944,9 @@ onMounted(() => {
     .use(linkClickPlugin)
     // 链接：光标进入就地展开 [文字](地址)（Typora 行内源码）
     .use(linkSourcePlugin)
-    // 行内 HTML 白名单 mark
+    // 行内 HTML 白名单 mark + 文字颜色 mark
     .use(htmlSpanSchema)
+    .use(textColorSchema)
     .use(listener)
     // 撤销/重做（1.7 P0）：commonmark 预设不含 history，不挂载即显模式 Ctrl+Z 完全失效
     .use(history)
@@ -2957,6 +3110,8 @@ onBeforeUnmount(() => {
     { capture: true }
   )
   window.removeEventListener('keydown', onWinKeydown)
+  document.removeEventListener('mousedown', onDocMousedownElCellBg, true)
+  window.removeEventListener('blur', onWinBlurElCellBg)
   window.clearTimeout(wysiwygAlignTimer)
   onFindStatus(null)
   try {
@@ -3231,6 +3386,25 @@ watch(
             <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 3.5h10M2 7h10M2 10.5h10" /></svg>
           </button>
           <i class="et-sep" />
+          <button
+            class="el-cell-bg-btn"
+            :class="{ on: !!elCellBgActive || elCellBgOpen }"
+            :title="$t('table.cellBg')"
+            @click="toggleElCellBgMenu"
+          >
+            <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 7.2 6.8 2.9 10.8 6.9 6.5 11.2z" />
+              <path d="M5.4 2.2 7.2 4" />
+              <path d="M11.6 8.3c.7.9.9 1.6.9 2a1 1 0 0 1-2 0c0-.4.2-1.1 1.1-2z" />
+            </svg>
+            <span class="el-color-bar" :style="{ background: elCellBgActive ?? lastCellBgColor }" />
+          </button>
+          <button :title="$t('table.renumberCol')" @click="elTableRenumberCol()">
+            <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 3.2h1v3M2.5 6.2h2M2.3 9.2h2.2l-2.2 2.4h2.2M7 4.7h5M7 10.4h5" />
+            </svg>
+          </button>
+          <i class="et-sep" />
           <button :title="$t('table.deleteTable')" class="danger" @click="elTableDeleteTable()">
             <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h8M5.5 4V2.5h3V4M4 4l.5 7.5h5L10 4M6 6.5v3M8 6.5v3" /></svg>
           </button>
@@ -3244,6 +3418,23 @@ watch(
         :title="$t('img.resize')"
         @mousedown.prevent="onImageResizeStart"
       />
+      <Teleport to="body">
+        <div
+          v-if="elCellBgOpen"
+          ref="elCellBgPop"
+          class="el-cell-bg-pop"
+          :style="{ left: `${elCellBgPos.left}px`, top: `${elCellBgPos.top}px` }"
+          @mousedown.prevent
+          @contextmenu.prevent
+        >
+          <ColorPalettePanel
+            kind="cellBg"
+            :active-color="elCellBgActive"
+            @custom-open="onElCellBgCustomOpen"
+            @select="onElCellBgSelect"
+          />
+        </div>
+      </Teleport>
     </div>
   </div>
 </template>
@@ -3352,6 +3543,34 @@ watch(
 .el-toolbar button:disabled:hover {
   background: transparent;
   color: var(--text-2);
+}
+
+.el-cell-bg-btn {
+  position: relative;
+}
+
+.el-cell-bg-btn.on {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.el-color-bar {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 2px;
+  height: 2.5px;
+  border-radius: 2px;
+  border: 0.5px solid rgba(0, 0, 0, 0.16);
+}
+
+.el-cell-bg-pop {
+  position: fixed;
+  z-index: 134;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 12, 9, 0.28);
 }
 
 .et-sep {

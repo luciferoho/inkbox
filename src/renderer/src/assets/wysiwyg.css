@@ -31,6 +31,11 @@
 .wysiwyg-host .luci-prose ::selection {
   background: var(--selection);
 }
+.wysiwyg-host .luci-prose [data-text-color]::selection,
+.wysiwyg-host .luci-prose [data-text-color] *::selection {
+  color: var(--luci-fg);
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
 
 .wysiwyg-host .luci-prose p {
   margin: 0.85em 0;
@@ -960,6 +965,23 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   border-radius: 4px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+}
+
+/* 单元格填充颜色与行内文字颜色（与 preview.css 同规则） */
+.wysiwyg-host .luci-prose :is(th, td)[data-cell-bg] {
+  background-color: var(--luci-cell-bg) !important;
+}
+.wysiwyg-host .luci-prose :is(th, td)[data-cell-bg][data-cell-tone='light'] {
+  color: #2b2620;
+}
+.wysiwyg-host .luci-prose :is(th, td)[data-cell-bg][data-cell-tone='dark'] {
+  color: #f5f3ef;
+}
+.wysiwyg-host .luci-prose [data-text-color] {
+  color: var(--luci-fg) !important;
+}
+.wysiwyg-host .luci-prose [data-text-color] :is(strong, b, em, i, del, s, u, mark, sub, sup) {
+  color: inherit !important;
 }
 
 .wysiwyg-host .luci-prose sup,

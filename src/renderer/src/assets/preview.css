@@ -722,6 +722,30 @@ html[data-theme-css] .hljs-section {
   box-decoration-break: clone;
 }
 
+/* 单元格填充颜色与行内文字颜色：压过斑马纹/表头默认底色，按背景亮度自动切换可读字色 */
+.md-preview :is(th, td)[data-cell-bg] {
+  background-color: var(--luci-cell-bg) !important;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.md-preview :is(th, td)[data-cell-bg][data-cell-tone='light'] {
+  color: #2b2620;
+}
+.md-preview :is(th, td)[data-cell-bg][data-cell-tone='dark'] {
+  color: #f5f3ef;
+}
+.md-preview [data-text-color] {
+  color: var(--luci-fg) !important;
+}
+.md-preview [data-text-color] :is(strong, b, em, i, del, s, u, mark, sub, sup) {
+  color: inherit !important;
+}
+.md-preview [data-text-color]::selection,
+.md-preview [data-text-color] *::selection {
+  color: var(--luci-fg);
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+
 /* [TOC] 目录块：发丝线卡片 + 题头菱珠 */
 .md-preview .md-toc {
   background: none;

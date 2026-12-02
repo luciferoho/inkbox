@@ -11,6 +11,7 @@ import remarkFootnotes from 'remark-footnotes'
 import remarkFrontmatter from 'remark-frontmatter'
 import { sanitizeHtmlTableBlock, rewriteHtmlImgSrc } from '@/services/markdown'
 import { imageSchema, linkSchema } from '@milkdown/kit/preset/commonmark'
+import { normalizeColorKey, parseColorOpenTag, sanitizeCssColor } from './color-palette'
 
 /**
  * 即显扩展语法（ROADMAP 1.3/1.4/1.5）：==高亮==、^上标^、~下标~、脚注、emoji。
@@ -33,6 +34,7 @@ interface MdastInlineNode {
   type?: string
   value?: unknown
   tag?: unknown
+  color?: unknown
   position?: { start?: { offset?: number }; end?: { offset?: number } }
   children?: MdastInlineNode[]
 }
@@ -170,13 +172,29 @@ function mdastTextOf(node: unknown): string {
   return walk(node)
 }
 
+interface RemarkStringifyState {
+  containerPhrasing?: (node: unknown, info: { before: string; after: string }) => string
+}
+
+function stringifyInlineChildren(node: unknown, state?: RemarkStringifyState): string {
+  if (state?.containerPhrasing) {
+    return state.containerPhrasing(node, { before: '>', after: '<' })
+  }
+  return mdastTextOf(node)
+}
+
 export const inlineMarkStringifyHandlers = {
   markHighlight: (node: { value?: unknown }) => `==${String(node.value ?? '')}==`,
   markSuperscript: (node: { value?: unknown }) => `^${String(node.value ?? '')}^`,
   markSubscript: (node: { value?: unknown }) => `~${String(node.value ?? '')}~`,
-  htmlSpan: (node: { tag?: unknown; children?: unknown[] }) => {
+  htmlSpan: (node: { tag?: unknown; children?: unknown[] }, _parent?: unknown, state?: RemarkStringifyState) => {
     const tag = String(node.tag ?? 'span')
-    return `<${tag}>${mdastTextOf(node)}</${tag}>`
+    return `<${tag}>${stringifyInlineChildren(node, state)}</${tag}>`
+  },
+  textColor: (node: { color?: unknown; children?: unknown[] }, _parent?: unknown, state?: RemarkStringifyState) => {
+    const inner = stringifyInlineChildren(node, state)
+    const color = sanitizeCssColor(String(node.color ?? ''))
+    return color ? `<span style="color: ${color}">${inner}</span>` : inner
   },
   yaml: (node: { value?: unknown }) => `---\n${String(node.value ?? '')}\n---`
 }
@@ -312,8 +330,14 @@ function whitelistCloseTag(value: string): string | null {
   return tag && HTML_WL_TAGS.has(tag) ? tag : null
 }
 
+function colorCloseTag(value: string): 'span' | 'font' | null {
+  const m = /^<\/(span|font)\s*>$/i.exec(value.trim())
+  return m ? (m[1].toLowerCase() as 'span' | 'font') : null
+}
+
 /** 同层配对：<tag>...</tag> 的 html 节点序列 → htmlSpan 节点（children 递归处理，
- *  支持嵌套不同标签）；<br> → break；未配对/非白名单保持 html 原子（字面展示） */
+ *  支持嵌套不同标签）；`<span style="color: ...">...</span>` / `<font color="...">...</font>`
+ *  → textColor 节点；<br> → break；未配对/非白名单保持 html 原子（字面展示） */
 function processHtmlInlineList(children: MdastInlineNode[]): MdastInlineNode[] {
   const out: MdastInlineNode[] = []
   for (let i = 0; i < children.length; i++) {
@@ -321,6 +345,37 @@ function processHtmlInlineList(children: MdastInlineNode[]): MdastInlineNode[] {
     if (c.type === 'html' && HTML_BR_RE.test(String(c.value ?? ''))) {
       out.push({ type: 'break' })
       continue
+    }
+    const colorOpen = c.type === 'html' ? parseColorOpenTag(String(c.value ?? '')) : null
+    if (colorOpen) {
+      let depth = 0
+      let close = -1
+      for (let k = i + 1; k < children.length; k++) {
+        const n = children[k]
+        if (n.type !== 'html') continue
+        const v = String(n.value ?? '')
+        const nested = parseColorOpenTag(v)
+        if (nested && nested.tag === colorOpen.tag) {
+          depth++
+          continue
+        }
+        if (colorCloseTag(v) === colorOpen.tag) {
+          if (depth === 0) {
+            close = k
+            break
+          }
+          depth--
+        }
+      }
+      if (close > i) {
+        out.push({
+          type: 'textColor',
+          color: colorOpen.color,
+          children: processHtmlInlineList(children.slice(i + 1, close))
+        })
+        i = close
+        continue
+      }
     }
     const openTag = c.type === 'html' ? whitelistOpenTag(String(c.value ?? '')) : null
     if (openTag) {
@@ -377,6 +432,65 @@ export const htmlSpanSchema = $markSchema('html_span', () => ({
     match: (mark) => mark.type.name === 'html_span',
     runner: (state, mark) => {
       state.withMark(mark, 'htmlSpan', void 0, { tag: String(mark.attrs.tag ?? 'span') })
+    }
+  }
+}))
+
+/** 文字颜色 mark：`<span style="color: #xxxxxx">...</span>`（同时兼容读取 `<font color="...">`）。
+ *  excludes:'text_color' 保证换色直接覆盖旧色而不叠套多层 span */
+export const textColorSchema = $markSchema('text_color', () => ({
+  attrs: { color: { default: '', validate: 'string' } },
+  excludes: 'text_color',
+  parseDOM: [
+    {
+      tag: 'span[data-text-color]',
+      getAttrs: (dom) => {
+        if (!(dom instanceof HTMLElement)) return false
+        const c = sanitizeCssColor(dom.dataset.textColor ?? dom.style.color)
+        return c ? { color: c } : false
+      }
+    },
+    {
+      tag: 'span[style]',
+      getAttrs: (dom) => {
+        if (!(dom instanceof HTMLElement) || !dom.style.color) return false
+        const c = sanitizeCssColor(normalizeColorKey(dom.style.color) || dom.style.color)
+        return c ? { color: c } : false
+      }
+    },
+    {
+      tag: 'font[color]',
+      getAttrs: (dom) => {
+        if (!(dom instanceof HTMLElement)) return false
+        const c = sanitizeCssColor(dom.getAttribute('color'))
+        return c ? { color: c } : false
+      }
+    }
+  ],
+  toDOM: (mark) => {
+    const color = sanitizeCssColor(String(mark.attrs.color ?? ''))
+    if (!color) return ['span', {}, 0]
+    return ['span', { 'data-text-color': color, style: `color: ${color}; --luci-fg: ${color}` }, 0]
+  },
+  parseMarkdown: {
+    match: ({ type }) => type === 'textColor',
+    runner: (state, node, markType) => {
+      const color = sanitizeCssColor(String((node as unknown as { color?: unknown }).color ?? ''))
+      if (!color) {
+        state.next(node.children)
+        return
+      }
+      state.openMark(markType, { color })
+      state.next(node.children)
+      state.closeMark(markType)
+    }
+  },
+  toMarkdown: {
+    match: (mark) => mark.type.name === 'text_color',
+    runner: (state, mark) => {
+      const color = sanitizeCssColor(String(mark.attrs.color ?? ''))
+      if (!color) return
+      state.withMark(mark, 'textColor', void 0, { color })
     }
   }
 }))

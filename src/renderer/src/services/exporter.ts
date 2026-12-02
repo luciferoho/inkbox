@@ -119,6 +119,16 @@ const EXPORT_FALLBACK_LAYOUT = `
 /* hover 态在源头已剥（previewCss/主题 CSS 注入前经 stripInteractiveCss），
    静态产物无任何鼠标反馈 */
 .md-preview * { cursor: default !important; }
+/* 导出保底：单元格填充底色与文字颜色优先于主题斑马纹/表头色 */
+.md-preview :is(th, td)[data-cell-bg] {
+  background-color: var(--luci-cell-bg) !important;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+.md-preview :is(th, td)[data-cell-bg][data-cell-tone='light'] { color: #2b2620 !important; }
+.md-preview :is(th, td)[data-cell-bg][data-cell-tone='dark'] { color: #f5f3ef !important; }
+.md-preview [data-text-color] { color: var(--luci-fg) !important; }
+.md-preview [data-text-color] :is(strong, b, em, i, del, s, u, mark, sub, sup) { color: inherit !important; }
 `
 
 /* PDF 打印净化：PDF 固定白底，暗色自定义主题的文字色（浅色文字）在白底上
@@ -149,6 +159,18 @@ body, .md-preview.export-page { background: #fff !important; }
 .md-preview blockquote { color: #4a423a !important; border-left-color: #b9cbc7 !important; }
 .md-preview pre, .md-preview pre code { color: #342e27 !important; }
 .md-preview table, .md-preview th, .md-preview td { border-color: #d9d1c2 !important; }
+/* 打印净化不覆盖用户显式设置的单元格填充底色、深底白字与文字颜色 */
+.md-preview :is(th, td)[data-cell-bg] {
+  background-color: var(--luci-cell-bg) !important;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+.md-preview :is(th, td)[data-cell-bg][data-cell-tone='dark'],
+.md-preview :is(th, td)[data-cell-bg][data-cell-tone='dark'] :is(p, strong, em, del) {
+  color: #f5f3ef !important;
+}
+.md-preview [data-text-color] { color: var(--luci-fg) !important; }
+.md-preview [data-text-color] :is(strong, b, em, i, del, s, u, mark, sub, sup) { color: inherit !important; }
 `
 
 /* 纸面亮色主题的设计令牌（HTML/PNG 导出可选亮暗，PDF 固定亮色白底打印） */

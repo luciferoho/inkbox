@@ -5,6 +5,13 @@ import { toggleMark } from '@milkdown/kit/prose/commands'
 import { pmViews } from './pm-registry'
 import { curHeadingLevel, pmSetHeading } from './pm-heading'
 import { pmInsertLink as pmToggleLink } from './insert-commands'
+import { isCustomColorPicking } from './color-palette'
+import {
+  pmApplyTextColor,
+  pmCurrentTextColor,
+  snapshotPmTextColorTarget,
+  type PmColorTargetSnapshot
+} from './text-color'
 import { useUiStore } from '@/stores/ui'
 
 /**
@@ -35,6 +42,8 @@ export interface FormatBarState {
   }
   /** 所在块能否切标题（段落/标题才可以） */
   canHeading: boolean
+  /** 当前选区的文字颜色（供色带按钮与色板高亮活动色） */
+  textColor: string | null
 }
 
 export const formatBar = reactive<FormatBarState>({
@@ -44,7 +53,8 @@ export const formatBar = reactive<FormatBarState>({
   ayBottom: 0,
   heading: null,
   marks: { strong: false, em: false, strike: false, code: false, mark: false, link: false },
-  canHeading: true
+  canHeading: true,
+  textColor: null
 })
 
 export function closeFormatBar(): void {
@@ -69,6 +79,10 @@ function activeView(): PMView | null {
     if (v && v.dom && v.dom.isConnected && v.hasFocus()) return v
   }
   return null
+}
+
+function livePmView(): PMView | null {
+  return activeView() ?? pmViews().filter((v) => v && v.dom && v.dom.isConnected).pop() ?? null
 }
 
 function selectionInBlockedNode(view: PMView): boolean {
@@ -100,6 +114,7 @@ function updateAnchor(view: PMView): void {
 
 /** selectionchange 主入口：条件全过才显示，否则收起 */
 function refresh(): void {
+  if (isCustomColorPicking()) return
   const ui = useUiStore()
   if (ui.editorPrefs.formatBar === false) {
     if (formatBar.open) closeFormatBar()
@@ -136,6 +151,7 @@ function refresh(): void {
     mark: M.mark ? state.doc.rangeHasMark(from, to, M.mark) : false,
     link: M.link ? state.doc.rangeHasMark(from, to, M.link) : false
   }
+  formatBar.textColor = pmCurrentTextColor(state)
   updateAnchor(view)
   formatBar.open = true
 }
@@ -156,10 +172,10 @@ function onScroll(): void {
 }
 
 function onDocMousedown(e: MouseEvent): void {
-  if (!formatBar.open) return
+  if (!formatBar.open || isCustomColorPicking()) return
   const el = e.target as HTMLElement | null
   // 点在条内不收（按钮点击前不能塌陷 PM 选区；FormatBar.vue 另行 preventDefault）
-  if (el?.closest?.('.fmt-bar, .fmt-bar-menu')) return
+  if (el?.closest?.('.fmt-bar, .fmt-bar-menu, .fmt-color-pop')) return
   closeFormatBar()
 }
 
@@ -169,10 +185,14 @@ function onDocKeydown(e: KeyboardEvent): void {
 
 /** 焦点离开编辑器（设置窗/插入面板/右键输入框等抢焦点）即收 */
 function onFocusin(e: FocusEvent): void {
-  if (!formatBar.open) return
+  if (!formatBar.open || isCustomColorPicking()) return
   const el = e.target as HTMLElement | null
-  if (el?.closest?.('.ProseMirror, .fmt-bar, .fmt-bar-menu')) return
+  if (el?.closest?.('.ProseMirror, .fmt-bar, .fmt-bar-menu, .fmt-color-pop')) return
   closeFormatBar()
+}
+
+function onWinBlur(): void {
+  if (!isCustomColorPicking()) closeFormatBar()
 }
 
 /**
@@ -197,7 +217,7 @@ export function initFloatingFormatBar(): void {
   document.addEventListener('mousedown', onDocMousedown, true)
   document.addEventListener('keydown', onDocKeydown)
   document.addEventListener('focusin', onFocusin)
-  window.addEventListener('blur', closeFormatBar)
+  window.addEventListener('blur', onWinBlur)
 }
 
 /* ---------- 动作 ---------- */
@@ -231,6 +251,27 @@ export function runFormatBarAction(id: string): void {
   refreshAfterAction(view)
 }
 
+/** 快照格式条当前选区（打开系统取色器前调用） */
+export function snapshotFormatBarSelection(): PmColorTargetSnapshot | null {
+  const view = livePmView()
+  return view ? snapshotPmTextColorTarget(view.state) : null
+}
+
+/** 格式条设置/清除文字颜色（支持从系统取色器返回后按快照应用） */
+export function applyFormatBarTextColor(
+  color: string | null,
+  snapshot?: PmColorTargetSnapshot | null
+): void {
+  const view = livePmView()
+  if (!view) {
+    closeFormatBar()
+    return
+  }
+  pmApplyTextColor(view, color, snapshot)
+  view.focus()
+  refreshAfterAction(view)
+}
+
 function refreshAfterAction(view: PMView): void {
   const sel = view.state.selection
   if (!(sel instanceof TextSelection) || sel.empty) {
@@ -251,6 +292,7 @@ function refreshAfterAction(view: PMView): void {
     mark: M.mark ? state.doc.rangeHasMark(from, to, M.mark) : false,
     link: M.link ? state.doc.rangeHasMark(from, to, M.link) : false
   }
+  formatBar.textColor = pmCurrentTextColor(state)
   try {
     updateAnchor(view)
   } catch {
