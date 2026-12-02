@@ -36,6 +36,16 @@ import {
   resetTableWidth,
   tableKey,
 } from './table-widths'
+import { extractCellBg, stripCellInlineMarkup } from './color-palette'
+import { pmCurrentCellBg, setPmCellBg, snapshotPmCellPositions } from './wysiwyg-table-style'
+import {
+  cmApplyTextColor,
+  cmCurrentTextColor,
+  pmApplyTextColor,
+  pmCurrentTextColor,
+  snapshotPmTextColorTarget,
+  type PmColorTargetSnapshot
+} from './text-color'
 
 /**
  * 表格右键菜单（ROADMAP 2.3/2.2，复刻 ImageContextMenu 模式，条目/动作为数据层）：
@@ -75,6 +85,8 @@ export type TableMenuAction =
   | 'copy-tsv'
   | 'col-sort-asc'
   | 'col-sort-desc'
+  | 'col-renumber'
+  | 'col-add-serial'
   | 'format-table'
   | 'to-text'
   | 'auto-width'
@@ -100,6 +112,9 @@ export const tableMenu = reactive({
    *  整表复制走「整表操作 → 复制表格」） */
   canCopy: false,
   canCut: false,
+  /** 当前单元格的填充色与文字色（供色板高亮活动色） */
+  activeCellBg: null as string | null,
+  activeTextColor: null as string | null,
   /** 预览（只读）面板：仅复制与列宽重置可用 */
   readOnly: false,
   /** 弹菜单时的面板类型（「格式化表格源码」只在 cm 提供） */
@@ -135,6 +150,8 @@ export interface OpenTableMenuOpts {
   /** 右键是否有可复制/剪切的内容（无选中时置灰） */
   canCopy?: boolean
   canCut?: boolean
+  activeCellBg?: string | null
+  activeTextColor?: string | null
 }
 
 /** 即显多选的单元格矩形（行列 0 基，bottom/right 不含）；非 CellSelection 返回 null */
@@ -167,8 +184,52 @@ export function openTableMenu(
   tableMenu.colBatch = opts.colBatch ?? 0
   tableMenu.canCopy = opts.canCopy ?? false
   tableMenu.canCut = opts.canCut ?? false
+  tableMenu.activeCellBg = opts.activeCellBg ?? null
+  tableMenu.activeTextColor = opts.activeTextColor ?? null
   tableMenu.readOnly = tgt.kind === 'preview'
   tableMenu.targetKind = tgt.kind
+  savedCellPositions = null
+  savedTextColorSnap = null
+}
+
+let savedCellPositions: number[] | null = null
+let savedTextColorSnap: PmColorTargetSnapshot | null = null
+
+export function snapshotTableMenuColorTarget(kind: 'cellBg' | 'text'): void {
+  if (!target || target.kind !== 'pm') return
+  if (kind === 'cellBg') savedCellPositions = snapshotPmCellPositions(target.view.state)
+  else savedTextColorSnap = snapshotPmTextColorTarget(target.view.state)
+}
+
+export function runTableMenuColor(kind: 'cellBg' | 'text', color: string | null): void {
+  const cellSnap = savedCellPositions
+  const textSnap = savedTextColorSnap
+  savedCellPositions = null
+  savedTextColorSnap = null
+  closeTableMenu()
+  if (!target) return
+  const tgt = target
+  target = null
+  if (tgt.kind === 'pm') {
+    if (kind === 'cellBg') setPmCellBg(tgt.view, color, cellSnap)
+    else pmApplyTextColor(tgt.view, color, textSnap)
+    tgt.view.focus()
+    return
+  }
+  if (tgt.kind === 'cm') {
+    if (kind === 'cellBg') {
+      const lines = cmBlockText(tgt.view, tgt.info)
+      const edit = applyTableOp(lines, tgt.info, { kind: 'cell-bg', color, span: tgt.span })
+      if (edit) {
+        const blockFrom = tgt.view.state.doc.line(tgt.info.startLine).from
+        const blockTo = tgt.view.state.doc.line(tgt.info.endLine).to
+        tgt.view.dispatch({ changes: { from: blockFrom, to: blockTo, insert: edit.lines.join('\n') } })
+      }
+    } else {
+      cmApplyTextColor(tgt.view, color)
+    }
+    tgt.view.focus()
+  }
 }
 
 export function closeTableMenu(): void {
@@ -188,8 +249,9 @@ export interface TableMenuItem {
 }
 
 export interface TableMenuGroup {
-  id: 'format' | 'row' | 'col' | 'table'
+  id: 'format' | 'cellBg' | 'textColor' | 'row' | 'col' | 'table'
   label: string
+  colorKind?: 'cellBg' | 'text'
   items: TableMenuItem[]
 }
 
@@ -257,6 +319,7 @@ export function tableMenuGroups(): TableMenuGroup[] {
       },
       { action: 'col-sort-asc', label: t('table.sortAsc'), disabled: ro },
       { action: 'col-sort-desc', label: t('table.sortDesc'), disabled: ro },
+      { action: 'col-renumber', label: t('table.renumberCol'), disabled: ro },
       { sep: true, label: '-' },
       { action: 'align-left', label: t('table.alignLeft'), disabled: ro },
       { action: 'align-center', label: t('table.alignCenter'), disabled: ro },
@@ -272,6 +335,7 @@ export function tableMenuGroups(): TableMenuGroup[] {
       { action: 'copy-tsv', label: t('table.copyTsv') },
       { action: 'to-text', label: t('table.toText'), disabled: ro },
       { action: 'auto-width', label: t('table.autoWidth') },
+      { action: 'col-add-serial', label: t('table.insertSerialCol'), disabled: ro },
       { sep: true, label: '-' },
       { action: 'table-delete', label: t('table.deleteTable'), disabled: ro, danger: true }
     ]
@@ -285,7 +349,19 @@ export function tableMenuGroups(): TableMenuGroup[] {
       ] }
     ]
   }
-  return [formatGroup(false), rowGroup, colGroup, tableGroup]
+  const cellBgGroup: TableMenuGroup = {
+    id: 'cellBg',
+    label: t('table.cellBg'),
+    colorKind: 'cellBg',
+    items: []
+  }
+  const textColorGroup: TableMenuGroup = {
+    id: 'textColor',
+    label: t('table.textColor'),
+    colorKind: 'text',
+    items: []
+  }
+  return [formatGroup(false), cellBgGroup, textColorGroup, rowGroup, colGroup, tableGroup]
 }
 
 /* ---------- 源码（CodeMirror）侧执行 ---------- */
@@ -337,11 +413,11 @@ function runCmTableAction(
     return
   }
   if (action === 'copy-tsv') {
-    // 复制为 TSV（6.4b）：丢分隔行，逐行单元格制表符连接，Excel 可直接贴
+    // 复制为 TSV（6.4b）：丢分隔行，剥除单元格底色/文字色标记，逐行制表符连接
     void writeClipboard(
       lines
         .filter((_, i) => i !== 1)
-        .map((l) => splitCells(l).join('\t'))
+        .map((l) => splitCells(l).map(stripCellInlineMarkup).join('\t'))
         .join('\n')
     )
     return
@@ -362,15 +438,7 @@ function runCmTableAction(
   if (action === 'to-text') {
     const text = lines
       .filter((_, i) => i !== 1) // 丢弃分隔行
-      .map((l) =>
-        l
-          .trim()
-          .replace(/^\|/, '')
-          .replace(/\|$/, '')
-          .split(/(?<!\\)\|/)
-          .map((c) => c.trim())
-          .join('\t')
-      )
+      .map((l) => splitCells(l).map(stripCellInlineMarkup).join('\t'))
       .join('\n')
     view.dispatch({ changes: { from: blockFrom, to: blockTo, insert: text } })
     view.focus()
@@ -404,7 +472,11 @@ function runCmTableAction(
                       ? { kind: 'col-sort', dir: 'asc' }
                       : action === 'col-sort-desc'
                         ? { kind: 'col-sort', dir: 'desc' }
-                        : { kind: action }
+                        : action === 'col-renumber'
+                          ? { kind: 'col-renumber' }
+                          : action === 'col-add-serial'
+                            ? { kind: 'col-add-serial' }
+                            : { kind: action }
   const edit = applyTableOp(lines, info, batchOp ?? singleOp)
   if (!edit) return
   if (action === 'format-table' && edit.lines.join('\n') === before) return // 已对齐：不动光标也不标脏
@@ -658,7 +730,9 @@ function onContext(e: MouseEvent): void {
         canMoveRight: !!meta && colCount > 0 && meta.col < colCount - 1,
         // 行移动边界：表头(0)/首个数据行(1)禁上移；末行禁下移（row0 是表头行）
         canMoveRowUp: !!meta && meta.row >= 2,
-        canMoveRowDown: !!meta && meta.row >= 1 && meta.row < rowCount - 1
+        canMoveRowDown: !!meta && meta.row >= 1 && meta.row < rowCount - 1,
+        activeCellBg: pmCurrentCellBg(view.state),
+        activeTextColor: pmCurrentTextColor(view.state)
       },
       { kind: 'pm', view, tablePos: meta?.pos }
     )
@@ -747,7 +821,9 @@ function onContext(e: MouseEvent): void {
         canMoveRight: info.colIndex < info.colCount - 1,
         // 行移动边界：表头(0)/分隔行(1)/首个数据行(2)禁上移；末行禁下移
         canMoveRowUp: blockIdx >= 3,
-        canMoveRowDown: blockIdx >= 2 && info.cursorLine < info.endLine
+        canMoveRowDown: blockIdx >= 2 && info.cursorLine < info.endLine,
+        activeCellBg: blockIdx === 1 ? null : extractCellBg(splitCells(line.text)[info.colIndex] ?? '').bg,
+        activeTextColor: cmCurrentTextColor(view)
       },
       { kind: 'cm', view, info, span }
     )

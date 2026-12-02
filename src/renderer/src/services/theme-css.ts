@@ -1410,6 +1410,27 @@ ${SCOPE} :is(.mermaid, .md-mermaid, pre.md-mermaid, .md-mermaid-render) {
 ${SCOPE} .md-mermaid-render {
   margin-top: 0;
 }
+/* 用户显式设置的单元格填充色与文字颜色优先于主题表头/斑马纹/强调色 */
+${SCOPE} :is(th, td)[data-cell-bg] {
+  background-color: var(--luci-cell-bg) !important;
+}
+${SCOPE} :is(th, td)[data-cell-bg][data-cell-tone='light'] {
+  color: #2b2620 !important;
+}
+${SCOPE} :is(th, td)[data-cell-bg][data-cell-tone='dark'] {
+  color: #f5f3ef !important;
+}
+${SCOPE} [data-text-color] {
+  color: var(--luci-fg) !important;
+}
+${SCOPE} [data-text-color] :is(strong, b, em, i, del, s, u, mark, sub, sup) {
+  color: inherit !important;
+}
+${SCOPE} [data-text-color]::selection,
+${SCOPE} [data-text-color] *::selection {
+  color: var(--luci-fg) !important;
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
 `
 
 /* ---------- 任务复选框：防护 / 交还主题（按主题内容二选一注入） ---------- */

@@ -203,11 +203,23 @@ export const en: MsgSchema = {
   'table.copyTsv': 'Copy as TSV (Excel-ready)',
   'table.sortAsc': 'Sort by column ascending',
   'table.sortDesc': 'Sort by column descending',
+  'table.renumberCol': 'Auto-number column (1, 2, 3…)',
+  'table.insertSerialCol': 'Insert index column',
+  'table.cellBg': 'Cell fill color',
+  'table.textColor': 'Text color',
   'table.formatTable': 'Format table source',
   'table.toText': 'Convert to plain text',
   'table.autoWidth': 'Auto width (clear column widths)',
   'table.copyFailed': 'Copy failed: could not write to the clipboard',
   'table.pasteFailed': 'Paste failed: could not read the clipboard',
+
+  // Color picker
+  'color.textColor': 'Text color',
+  'color.cellBg': 'Cell fill color',
+  'color.clearText': 'Default text color',
+  'color.clearCellBg': 'Clear cell fill',
+  'color.recent': 'Recent',
+  'color.custom': 'Custom color…',
 
   // Block toolbar
   'block.bold': 'Bold (Ctrl+B)',

@@ -1,29 +1,45 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
-import { closeFormatBar, formatBar, runFormatBarAction } from '@/editor/format-bar'
+import { computed, nextTick, ref, watch } from 'vue'
+import {
+  applyFormatBarTextColor,
+  closeFormatBar,
+  formatBar,
+  runFormatBarAction,
+  snapshotFormatBarSelection
+} from '@/editor/format-bar'
+import { lastTextColor } from '@/editor/color-palette'
+import type { PmColorTargetSnapshot } from '@/editor/text-color'
+import ColorPalettePanel from './ColorPalettePanel.vue'
 import { useUiStore } from '@/stores/ui'
 
 /** 选区浮动格式条（5.5）：即显选中文本浮现（editor/format-bar.ts 触发与动作）。
     容器 mousedown preventDefault——保住 PM 选区不被点击塌陷；条外 mousedown
-    由 format-bar.ts 收条。标题切换是条内小浮层，空间不足向上翻。 */
+    由 format-bar.ts 收条。标题切换与文字颜色是条内小浮层，空间不足向上翻。 */
 
 const ui = useUiStore()
 const el = ref<HTMLElement | null>(null)
 const menuEl = ref<HTMLElement | null>(null)
+const colorPopEl = ref<HTMLElement | null>(null)
 const pos = ref({ left: 0, top: 0 })
 const headingOpen = ref(false)
+const colorOpen = ref(false)
 const menuPos = ref({ left: 0, top: 0 })
+const colorPos = ref({ left: 0, top: 0 })
+let colorSnap: PmColorTargetSnapshot | null = null
 
 const BAR_H = 36
 const GAP = 8
 const PAD = 8
 
 const HEADINGS = [1, 2, 3, 4, 5, 6]
+const indicatorColor = computed(() => formatBar.textColor ?? lastTextColor.value)
 
 watch(
   () => formatBar.open,
   async (open) => {
     headingOpen.value = false
+    colorOpen.value = false
+    colorSnap = null
     if (!open) return
     await nextTick()
     const box = el.value
@@ -47,6 +63,7 @@ watch(
 )
 
 function openHeadingMenu(evt: MouseEvent): void {
+  colorOpen.value = false
   if (headingOpen.value) {
     headingOpen.value = false
     return
@@ -62,6 +79,40 @@ function openHeadingMenu(evt: MouseEvent): void {
   headingOpen.value = true
 }
 
+async function openColorMenu(evt: MouseEvent): Promise<void> {
+  headingOpen.value = false
+  if (colorOpen.value) {
+    colorOpen.value = false
+    return
+  }
+  const btn = evt.currentTarget as HTMLElement | null
+  const r = btn?.getBoundingClientRect()
+  const left = r ? r.left : pos.value.left
+  let top = r ? r.bottom + 4 : pos.value.top + BAR_H
+  colorPos.value = { left, top }
+  colorOpen.value = true
+  await nextTick()
+  const pop = colorPopEl.value
+  if (!pop) return
+  const pr = pop.getBoundingClientRect()
+  const finalLeft = Math.max(PAD, Math.min(left, window.innerWidth - pr.width - PAD))
+  if (top + pr.height > window.innerHeight - PAD) {
+    top = Math.max(PAD, (r ? r.top : pos.value.top) - 4 - pr.height)
+  }
+  colorPos.value = { left: finalLeft, top }
+}
+
+function onCustomColorOpen(): void {
+  colorSnap = snapshotFormatBarSelection()
+}
+
+function pickTextColor(color: string | null): void {
+  const snap = colorSnap
+  colorSnap = null
+  colorOpen.value = false
+  applyFormatBarTextColor(color, snap)
+}
+
 async function pickHeading(id: string): Promise<void> {
   headingOpen.value = false
   runFormatBarAction(id)
@@ -69,6 +120,7 @@ async function pickHeading(id: string): Promise<void> {
 
 function toggleMark(id: string): void {
   headingOpen.value = false
+  colorOpen.value = false
   runFormatBarAction(id)
 }
 </script>
@@ -143,6 +195,18 @@ function toggleMark(id: string): void {
         </svg>
       </button>
       <button
+        class="fmt-btn fmt-color-btn"
+        :class="{ on: !!formatBar.textColor || colorOpen }"
+        :title="$t('color.textColor')"
+        @click="openColorMenu"
+      >
+        <svg class="glyph-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 17 12 4l6 13" />
+          <path d="M8.4 12.8h7.2" />
+        </svg>
+        <span class="fmt-color-bar" :style="{ background: indicatorColor }" />
+      </button>
+      <button
         class="fmt-btn"
         :title="$t('sc.link')"
         @click="toggleMark('link')"
@@ -196,6 +260,23 @@ function toggleMark(id: string): void {
           <span>{{ `H${lv}` }}</span>
           <span class="ctx-accel">Ctrl+{{ lv }}</span>
         </button>
+      </div>
+    </Teleport>
+    <Teleport to="body">
+      <div
+        v-if="formatBar.open && colorOpen"
+        ref="colorPopEl"
+        class="fmt-color-pop"
+        :style="{ left: `${colorPos.left}px`, top: `${colorPos.top}px` }"
+        @mousedown.prevent
+        @contextmenu.prevent
+      >
+        <ColorPalettePanel
+          kind="text"
+          :active-color="formatBar.textColor"
+          @custom-open="onCustomColorOpen"
+          @select="pickTextColor"
+        />
       </div>
     </Teleport>
   </Teleport>
@@ -305,5 +386,27 @@ function toggleMark(id: string): void {
 .fmt-bar-menu .ctx-accel {
   color: var(--text-2);
   font-size: 11.5px;
+}
+
+.fmt-color-btn {
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 2px;
+}
+
+.fmt-color-bar {
+  width: 14px;
+  height: 2.5px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.fmt-color-pop {
+  position: fixed;
+  z-index: 134;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 12, 9, 0.28);
 }
 </style>

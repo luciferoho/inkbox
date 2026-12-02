@@ -5,6 +5,12 @@ import type { EditorView as CmView } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import type { SyntaxNode } from '@lezer/common'
 import { cellStart, detectTable, joinCells, splitCells } from './table-utils'
+import {
+  applyPmSerialRenumber,
+  detectPmSerialColumns,
+  detectSourceSerialColumns,
+  renumberSourceTableLines
+} from './table-serial'
 
 /**
  * TSV 粘贴 → 表格（M6 6.4a，Typora 行为）：
@@ -43,11 +49,11 @@ export function tsvToPipeTable(rows: string[][]): string {
 
 /* ---------- 即显侧 ---------- */
 
-function cellOf(schema: Schema, name: string, text: string): PMNode {
+function cellOf(schema: Schema, name: string, text: string, bg: string | null = null): PMNode {
   const para = schema.nodes.paragraph.create(null, text ? schema.text(text) : undefined)
   // alignment 必须显式置 null：gfm schema 默认 'left'，序列化会写出 ':---' 对齐
   // 标记，与磁盘上普通 '---' 表格不一致（null = 无对齐 → 序列化为 '---'）
-  return schema.nodes[name].create({ alignment: null }, para)
+  return schema.nodes[name].create({ alignment: null, bg }, para)
 }
 
 function makeRow(proto: PMNode, cells: PMNode[]): PMNode {
@@ -62,19 +68,26 @@ function fillTable(table: PMNode, rows: string[][], r0: number, c0: number): PMN
     table.child(0).childCount,
     ...rows.map((r) => c0 + r.length)
   )
-  // 单元格矩阵（引用原单元格，落点换成新内容；最后一行为扩行原型）
+  // 单元格矩阵（已有行保留原格；新增行用空白新格，不复制末行旧文本/底色）
   const grid: PMNode[][] = []
   for (let r = 0; r < rowCount; r++) {
-    const src = table.child(Math.min(r, table.childCount - 1))
+    const isNewRow = r >= table.childCount
+    const src = isNewRow ? null : table.child(r)
     const line: PMNode[] = []
     for (let c = 0; c < colCount; c++) {
-      line.push(c < src.childCount ? src.child(c) : cellOf(schema, r === 0 ? 'table_header' : 'table_cell', ''))
+      line.push(
+        src && c < src.childCount
+          ? src.child(c)
+          : cellOf(schema, r === 0 ? 'table_header' : 'table_cell', '')
+      )
     }
     grid.push(line)
   }
   for (let i = 0; i < rows.length; i++) {
     for (let j = 0; j < rows[i].length; j++) {
-      grid[r0 + i][c0 + j] = cellOf(schema, r0 + i === 0 ? 'table_header' : 'table_cell', rows[i][j])
+      const prev = grid[r0 + i][c0 + j]
+      const prevBg = typeof prev?.attrs.bg === 'string' ? prev.attrs.bg : null
+      grid[r0 + i][c0 + j] = cellOf(schema, r0 + i === 0 ? 'table_header' : 'table_cell', rows[i][j], prevBg)
     }
   }
   const out = grid.map((line, r) => makeRow(table.child(Math.min(r, table.childCount - 1)), line))
@@ -167,8 +180,15 @@ export function pmPasteTsv(view: PMView, text: string): boolean {
   // 导致无论光标在哪都从第 0 行第 0 格开始填（覆盖表头）。
   const r0 = $from.index(tableDepth)
   const c0 = $from.index(cellDepth - 1)
+  const serialCols = detectPmSerialColumns(table)
+  const nextTable = fillTable(table, rows, r0, c0)
   const tr = state.tr
-  tr.replaceWith(tablePos, tablePos + table.nodeSize, fillTable(table, rows, r0, c0))
+  tr.replaceWith(tablePos, tablePos + table.nodeSize, nextTable)
+  // 粘贴扩行且未覆盖序号列时自动补全序号
+  if (nextTable.childCount > table.childCount && serialCols.size > 0) {
+    const untouched = new Map([...serialCols].filter(([col]) => col < c0))
+    if (untouched.size > 0) applyPmSerialRenumber(tr, tablePos, untouched)
+  }
   const nb = tr.doc.nodeAt(tablePos)
   if (nb) {
     const lr = Math.min(r0 + rows.length - 1, nb.childCount - 1)
@@ -206,6 +226,8 @@ export function cmPasteTsv(view: CmView, text: string): boolean {
     const blockTo = state.doc.line(info.endLine).to
     const lines: string[] = []
     for (let n = info.startLine; n <= info.endLine; n++) lines.push(state.doc.line(n).text)
+    const serialCols = detectSourceSerialColumns(lines)
+    const origRowCount = lines.length
     const grid = lines.map((l) => splitCells(l))
     const r0 = Math.max(2, info.cursorLine - info.startLine)
     const c0 = info.colIndex
@@ -226,6 +248,10 @@ export function cmPasteTsv(view: CmView, text: string): boolean {
       }
     }
     const out = grid.map((cells) => joinCells(cells))
+    if (out.length > origRowCount && serialCols.size > 0) {
+      const untouched = new Map([...serialCols].filter(([col]) => col < c0))
+      if (untouched.size > 0) renumberSourceTableLines(out, untouched)
+    }
     const lastRow = Math.min(r0 + rows.length - 1, grid.length - 1)
     view.dispatch({
       changes: { from: blockFrom, to: blockTo, insert: out.join('\n') },

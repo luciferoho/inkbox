@@ -23,6 +23,7 @@ import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import { canonicalizeContent } from '@/services/markdown'
 import { wysiwygRemarkPlugins } from '@/editor/wysiwyg-remark-pipeline'
+import { normalizeColorKey } from '@/editor/color-palette'
 
 interface MdastNode {
   type?: string
@@ -40,6 +41,8 @@ interface MdastNode {
   identifier?: unknown
   label?: unknown
   tag?: unknown
+  color?: unknown
+  bg?: unknown
   children?: MdastNode[]
 }
 
@@ -79,6 +82,45 @@ function normChildren(parent: MdastNode, nodes: MdastNode[]): MdastNode[] {
       !(c.type === 'html' && BR_HTML_RE.test(String(c.value ?? '').trim())) &&
       !(dropBreaks && c.type === 'break')
   )
+}
+
+/** 可交换的行内格式包装（`<span style="color:...">**x**</span>` 与 `**<span style="color:...">x</span>**`
+ *  渲染等价；PM 序列化按 schema 顺序嵌套，与原文顺序不同时按确定键排序归一防误标脏） */
+const COMMUTATIVE_INLINE = new Set([
+  'strong',
+  'emphasis',
+  'delete',
+  'textColor',
+  'markHighlight',
+  'markSuperscript',
+  'markSubscript',
+  'htmlSpan'
+])
+
+function canonicalizeInlineWrapper(node: Record<string, unknown>): Record<string, unknown> {
+  if (!COMMUTATIVE_INLINE.has(String(node.t ?? '')) || !Array.isArray(node.c)) return node
+  const wrappers: Record<string, unknown>[] = []
+  let cur: Record<string, unknown> = node
+  while (COMMUTATIVE_INLINE.has(String(cur.t ?? '')) && Array.isArray(cur.c)) {
+    const { c, ...head } = cur
+    wrappers.push(head)
+    const arr = c as unknown[]
+    if (arr.length === 1 && typeof arr[0] === 'object' && arr[0] !== null) {
+      const only = arr[0] as Record<string, unknown>
+      if (COMMUTATIVE_INLINE.has(String(only.t ?? '')) && Array.isArray(only.c)) {
+        cur = only
+        continue
+      }
+    }
+    if (wrappers.length < 2) return node
+    wrappers.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+    let rebuilt: Record<string, unknown> = { ...wrappers[wrappers.length - 1], c: arr }
+    for (let i = wrappers.length - 2; i >= 0; i--) {
+      rebuilt = { ...wrappers[i], c: [rebuilt] }
+    }
+    return rebuilt
+  }
+  return node
 }
 
 /** mdast → 可比较的普通结构（键序确定，可直接 JSON.stringify 比对）。
@@ -127,6 +169,12 @@ function normalizeNode(n: MdastNode): unknown {
     case 'table':
       base.align = normAlign(n.align)
       break
+    case 'tableCell':
+      if (n.bg) base.bg = normalizeColorKey(String(n.bg))
+      break
+    case 'textColor':
+      base.color = normalizeColorKey(String(n.color ?? ''))
+      break
     case 'footnoteReference':
       base.id = simple(n.identifier)
       break
@@ -153,7 +201,7 @@ function normalizeNode(n: MdastNode): unknown {
     const mapped = kids.map(normalizeNode).filter((x) => x !== null)
     if (mapped.length > 0) base.c = mapped
   }
-  return base
+  return canonicalizeInlineWrapper(base)
 }
 
 /** 结构比较的成本上限（字符数）：超过则只走词法归一快速通道。

@@ -40,6 +40,7 @@ import yaml from 'highlight.js/lib/languages/yaml'
 import 'katex/dist/katex.min.css'
 import { t } from '@/i18n'
 import { applyCopiedFeedback, COPY_ICON, writeClipboard } from '@/editor/code-copy'
+import { colorTone, parseCellBgComment, parseColorOpenTag } from '@/editor/color-palette'
 
 for (const [name, lang] of Object.entries({
   bash,
@@ -148,6 +149,125 @@ md.inline.ruler.after('escape', 'luci_html_whitelist', (state, silent) => {
   }
   state.pos += m[0].length
   return true
+})
+
+/* 行内文字颜色（`<span style="color: ...">` / `<font color="...">`）与表格单元格
+   填充注释（`<!-- bg:#xxxxxx -->`）：在 inline 阶段先识别为专用 token（早于
+   typographer 的 smartquotes/replacements，避免直引号与 `--` 被改写），再由下方
+   core 规则在 replacements 之前完成配对与单元格属性写入；未配对或不在表格内的退回
+   转义纯文本，保持 html:false 的安全基线 */
+const COLOR_TAG_OPEN_RE = /^<(?:span|font)\s[^<>]+>/i
+const COLOR_TAG_CLOSE_RE = /^<\/(span|font)\s*>/i
+const CELL_BG_INLINE_RE = /^<!--\s*bg\s*:\s*[^<>]+?\s*-->/i
+
+md.inline.ruler.after('luci_html_whitelist', 'luci_color_and_cell_bg', (state, silent) => {
+  const rest = state.src.slice(state.pos)
+  if (rest[0] !== '<') return false
+
+  const bgm = CELL_BG_INLINE_RE.exec(rest)
+  if (bgm) {
+    const color = parseCellBgComment(bgm[0])
+    if (!color) return false
+    if (!silent) {
+      const tok = state.push('luci_cell_bg', '', 0)
+      tok.content = bgm[0]
+      tok.meta = { color }
+    }
+    state.pos += bgm[0].length
+    return true
+  }
+
+  const om = COLOR_TAG_OPEN_RE.exec(rest)
+  if (om) {
+    const parsed = parseColorOpenTag(om[0])
+    if (!parsed) return false
+    if (!silent) {
+      const tok = state.push('luci_color_open', '', 0)
+      tok.content = om[0]
+      tok.meta = parsed
+    }
+    state.pos += om[0].length
+    return true
+  }
+
+  const cm = COLOR_TAG_CLOSE_RE.exec(rest)
+  if (cm) {
+    if (!silent) {
+      const tok = state.push('luci_color_close', '', 0)
+      tok.content = cm[0]
+      tok.meta = { tag: cm[1].toLowerCase() }
+    }
+    state.pos += cm[0].length
+    return true
+  }
+
+  return false
+})
+
+md.core.ruler.before('replacements', 'luci_resolve_color_and_cell_bg', (state: StateCore) => {
+  const toks = state.tokens
+  for (let i = 0; i < toks.length; i++) {
+    const tok = toks[i]
+    if (tok.type !== 'inline' || !tok.children || tok.children.length === 0) continue
+
+    // 1. 表格单元格填充色：把 td_open / th_open 紧随 inline 中的 luci_cell_bg 写入格属性
+    const prev = i > 0 ? toks[i - 1] : null
+    const inTableCell = !!prev && (prev.type === 'td_open' || prev.type === 'th_open')
+    let cellBg: string | null = null
+    const nextChildren: typeof tok.children = []
+    for (const child of tok.children) {
+      if (child.type === 'luci_cell_bg') {
+        if (inTableCell) {
+          cellBg = String((child.meta as { color?: string } | undefined)?.color ?? '') || cellBg
+          continue
+        }
+        // 不在表格内：回退为转义纯文本
+        child.type = 'text'
+      }
+      nextChildren.push(child)
+    }
+    if (inTableCell && cellBg && prev) {
+      const prevStyle = prev.attrGet('style')
+      const base = prevStyle ? `${String(prevStyle).replace(/;?\s*$/, '; ')}` : ''
+      prev.attrSet('style', `${base}background-color: ${cellBg}; --luci-cell-bg: ${cellBg}`)
+      prev.attrSet('data-cell-bg', cellBg)
+      const tone = colorTone(cellBg)
+      if (tone) prev.attrSet('data-cell-tone', tone)
+    }
+    tok.children = nextChildren
+
+    // 2. 配对文字颜色开闭标签（栈配对，未配对退回纯文本，不泄漏悬空标签）
+    const stack: { idx: number; tag: string; color: string }[] = []
+    for (let k = 0; k < tok.children.length; k++) {
+      const child = tok.children[k]
+      if (child.type === 'luci_color_open') {
+        const meta = child.meta as { tag: string; color: string }
+        stack.push({ idx: k, tag: meta.tag, color: meta.color })
+      } else if (child.type === 'luci_color_close') {
+        const closeTag = String((child.meta as { tag?: string } | undefined)?.tag ?? '')
+        let hit = -1
+        for (let s = stack.length - 1; s >= 0; s--) {
+          if (stack[s].tag === closeTag) {
+            hit = s
+            break
+          }
+        }
+        if (hit >= 0) {
+          const open = stack.splice(hit, 1)[0]
+          const openTok = tok.children[open.idx]
+          openTok.type = 'html_inline'
+          openTok.content = `<span data-text-color="${escapeHtml(open.color)}" style="color: ${escapeHtml(open.color)}; --luci-fg: ${escapeHtml(open.color)}">`
+          child.type = 'html_inline'
+          child.content = '</span>'
+        } else {
+          child.type = 'text'
+        }
+      }
+    }
+    for (const unclosed of stack) {
+      tok.children[unclosed.idx].type = 'text'
+    }
+  }
 })
 
 /* YAML front matter（ROADMAP 1.7）：文档开头的 `---` 块是元信息不是正文，

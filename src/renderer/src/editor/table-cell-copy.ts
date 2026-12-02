@@ -23,20 +23,34 @@ export function cellSelectionClipboard(state: EditorState): { tsv: string; html:
   const rect = selectedRect(state)
   const table = state.doc.nodeAt(rect.tableStart - 1)
   if (!table) return null
-  const rows: string[][] = []
+  const rows: { text: string; bg: string | null }[][] = []
   for (let r = rect.top; r < rect.bottom; r++) {
     const row = table.child(r)
-    const cells: string[] = []
+    const cells: { text: string; bg: string | null }[] = []
     for (let c = rect.left; c < rect.right; c++) {
-      cells.push(flat(row.child(c)?.textContent ?? ''))
+      const cell = row.child(c)
+      const bg = typeof cell?.attrs.bg === 'string' && cell.attrs.bg ? cell.attrs.bg : null
+      cells.push({ text: flat(cell?.textContent ?? ''), bg })
     }
     rows.push(cells)
   }
   if (!rows.length || !rows[0].length) return null
-  const tsv = rows.map((cells) => cells.join('\t')).join('\n')
+  const tsv = rows.map((cells) => cells.map((c) => c.text).join('\t')).join('\n')
   const html =
     '<table>' +
-    rows.map((cells) => '<tr>' + cells.map((c) => `<td>${escapeHtml(c)}</td>`).join('') + '</tr>').join('') +
+    rows
+      .map(
+        (cells) =>
+          '<tr>' +
+          cells
+            .map((c) => {
+              const attr = c.bg ? ` data-cell-bg="${escapeHtml(c.bg)}" style="background-color: ${escapeHtml(c.bg)}"` : ''
+              return `<td${attr}>${escapeHtml(c.text)}</td>`
+            })
+            .join('') +
+          '</tr>'
+      )
+      .join('') +
     '</table>'
   return { tsv, html }
 }

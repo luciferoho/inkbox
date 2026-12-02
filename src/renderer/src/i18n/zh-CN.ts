@@ -205,11 +205,23 @@ export const zh = {
   'table.copyTsv': '复制为 TSV（可贴 Excel）',
   'table.sortAsc': '按此列升序',
   'table.sortDesc': '按此列降序',
+  'table.renumberCol': '填充/重排序号 (1, 2, 3…)',
+  'table.insertSerialCol': '插入序号列',
+  'table.cellBg': '单元格填充颜色',
+  'table.textColor': '文字颜色',
   'table.formatTable': '格式化表格源码',
   'table.toText': '转为纯文本',
   'table.autoWidth': '自适应宽度（清除列宽）',
   'table.copyFailed': '复制失败：无法写入剪贴板',
   'table.pasteFailed': '粘贴失败：无法读取剪贴板',
+
+  // 颜色选择器
+  'color.textColor': '文字颜色',
+  'color.cellBg': '单元格填充颜色',
+  'color.clearText': '恢复默认文字颜色',
+  'color.clearCellBg': '清除单元格填充',
+  'color.recent': '最近使用',
+  'color.custom': '自定义颜色…',
 
   // 块悬浮工具栏
   'block.bold': '加粗 (Ctrl+B)',
