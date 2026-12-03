@@ -1649,7 +1649,8 @@ html[data-theme-css] .link-hover-tip-btn:hover {
   inset: -6px;
 }
 
-.luci-tbl-handle:hover {
+.luci-tbl-handle:hover,
+.luci-tbl-handle.is-active {
   background: var(--accent-soft);
   border-color: var(--accent-strong);
   color: var(--accent);
@@ -1659,9 +1660,24 @@ html[data-theme-css] .link-hover-tip-btn:hover {
   cursor: grabbing;
 }
 
+.luci-tbl-handle.luci-col-handle,
+.luci-tbl-handle.luci-col-handle:active {
+  cursor: pointer;
+}
+
 .luci-tbl-handle svg {
   fill: currentColor;
   pointer-events: none;
+}
+
+.luci-tbl-handle.luci-col-handle svg {
+  fill: none;
+}
+
+body.inkbox-col-settings-dragging,
+body.inkbox-col-settings-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
 }
 
 /* 主题模式：反掉主题对 button/input 的样式（胶囊化/大内距/描边） */

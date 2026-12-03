@@ -1423,12 +1423,18 @@ function onHostDragStartTable(e: DragEvent): void {
 const TBL_HANDLE_W = 30
 const TBL_HANDLE_H = 22
 
-/** 列把手图标：两列点，暗示左右拖 */
+/** 列设置图标（表头左侧按钮：三列/滑块样式） */
+const COL_SETTINGS_ICON =
+  '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<rect x="2.2" y="2.5" width="11.6" height="11" rx="1.6" />' +
+  '<path d="M6.1 2.5v11M9.9 2.5v11" />' +
+  '</svg>'
+/** 列把手图标：精致六点，暗示上下拖拽排序 */
 const GRIP_V =
-  '<svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true">' +
-  '<circle cx="3.5" cy="4" r="1.2" /><circle cx="6.5" cy="4" r="1.2" />' +
-  '<circle cx="3.5" cy="8" r="1.2" /><circle cx="6.5" cy="8" r="1.2" />' +
-  '<circle cx="3.5" cy="12" r="1.2" /><circle cx="6.5" cy="12" r="1.2" />' +
+  '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">' +
+  '<circle cx="4" cy="2.5" r="1.05" /><circle cx="8" cy="2.5" r="1.05" />' +
+  '<circle cx="4" cy="6" r="1.05" /><circle cx="8" cy="6" r="1.05" />' +
+  '<circle cx="4" cy="9.5" r="1.05" /><circle cx="8" cy="9.5" r="1.05" />' +
   '</svg>'
 /** 行把手图标：两行点，暗示上下拖 */
 const GRIP_H =
@@ -1440,12 +1446,161 @@ const GRIP_H =
 let colHandleLayer: HTMLDivElement | null = null
 let colHandleBtn: HTMLButtonElement | null = null
 let colHandleTable: HTMLTableElement | null = null
-let colHandleIndex = -1
 
 let rowHandleLayer: HTMLDivElement | null = null
 let rowHandleBtn: HTMLButtonElement | null = null
 let rowHandleTable: HTMLTableElement | null = null
 let rowHandleIndex = -1
+
+/** 列设置浮层状态（表头左侧按钮点击展开：展示所有列名与拖拽手柄） */
+const colSettingsOpen = ref(false)
+const colSettingsPop = ref<HTMLDivElement | null>(null)
+const colSettingsPos = ref({ left: 0, top: 0 })
+const colSettingsItems = ref<Array<{ index: number; label: string }>>([])
+const colSettingsDrag = ref<{ from: number; over: number; dy: number; itemH: number } | null>(null)
+let colSettingsTable: HTMLTableElement | null = null
+
+function readTableColItems(table: HTMLTableElement): Array<{ index: number; label: string }> {
+  const header = table.rows[0]
+  if (!header) return []
+  const items: Array<{ index: number; label: string }> = []
+  for (let i = 0; i < header.cells.length; i++) {
+    const raw = (header.cells[i].textContent ?? '').replace(/\s+/g, ' ').trim()
+    items.push({
+      index: i,
+      label: raw || t('table.colEmpty', { n: i + 1 })
+    })
+  }
+  return items
+}
+
+function colSettingsItemStyle(idx: number): Record<string, string> {
+  const drag = colSettingsDrag.value
+  if (!drag) return {}
+  if (idx === drag.from) {
+    return {
+      transform: `translate3d(0, ${Math.round(drag.dy)}px, 0)`,
+      zIndex: '2'
+    }
+  }
+  if (drag.from < drag.over && idx > drag.from && idx <= drag.over) {
+    return { transform: `translate3d(0, ${-drag.itemH}px, 0)` }
+  }
+  if (drag.from > drag.over && idx >= drag.over && idx < drag.from) {
+    return { transform: `translate3d(0, ${drag.itemH}px, 0)` }
+  }
+  return { transform: 'translate3d(0, 0, 0)' }
+}
+
+function closeColSettings(): void {
+  if (!colSettingsOpen.value) return
+  colSettingsOpen.value = false
+  colSettingsDrag.value = null
+  colSettingsTable = null
+  document.body.classList.remove('inkbox-col-settings-dragging')
+  colHandleBtn?.classList.remove('is-active')
+}
+
+function toggleColSettings(table: HTMLTableElement, anchorBtn: HTMLButtonElement): void {
+  if (colSettingsOpen.value && colSettingsTable === table) {
+    closeColSettings()
+    return
+  }
+  const items = readTableColItems(table)
+  if (!items.length) return
+  colSettingsTable = table
+  colSettingsItems.value = items
+  colSettingsDrag.value = null
+  const r = anchorBtn.getBoundingClientRect()
+  const estW = 216
+  const estH = Math.min(320, 40 + items.length * 32)
+  const left = Math.max(8, Math.min(r.left, window.innerWidth - estW - 8))
+  const top =
+    r.bottom + 6 + estH <= window.innerHeight - 8
+      ? r.bottom + 6
+      : Math.max(8, r.top - estH - 6)
+  colSettingsPos.value = { left: Math.round(left), top: Math.round(top) }
+  colSettingsOpen.value = true
+  colHandleBtn?.classList.add('is-active')
+  cancelHandleHide()
+}
+
+function onColSettingsItemMouseDown(fromIdx: number, e: MouseEvent): void {
+  if (e.button !== 0) return
+  e.preventDefault()
+  e.stopPropagation()
+  const table = colSettingsTable
+  const view = getView()
+  if (!table || !table.isConnected || !view) return
+  if (colSettingsItems.value.length <= 1) return
+  const startY = e.clientY
+  const itemH = 32
+  const count = colSettingsItems.value.length
+  const minDy = -fromIdx * itemH
+  const maxDy = (count - 1 - fromIdx) * itemH
+  let active = false
+
+  const onMove = (ev: MouseEvent): void => {
+    const rawDy = ev.clientY - startY
+    if (!active) {
+      if (Math.abs(rawDy) < 3) return
+      active = true
+      document.body.classList.add('inkbox-col-settings-dragging')
+    }
+    const dy = Math.max(minDy, Math.min(maxDy, rawDy))
+    const deltaSlots = Math.round(dy / itemH)
+    const overIdx = Math.max(0, Math.min(count - 1, fromIdx + deltaSlots))
+    colSettingsDrag.value = { from: fromIdx, over: overIdx, dy, itemH }
+  }
+
+  const onUp = (): void => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    document.body.classList.remove('inkbox-col-settings-dragging')
+    const drag = colSettingsDrag.value
+    colSettingsDrag.value = null
+    if (!active || !drag || drag.from === drag.over) return
+    if (!table.isConnected) {
+      closeColSettings()
+      return
+    }
+    const header = table.rows[0]
+    if (!header || !header.cells[drag.from]) return
+    let tablePos = -1
+    try {
+      const $cell = view.state.doc.resolve(view.posAtDOM(header.cells[drag.from], 0))
+      for (let d = $cell.depth; d > 0; d--) {
+        if ($cell.node(d).type.name === 'table') {
+          tablePos = $cell.before(d)
+          break
+        }
+      }
+    } catch {
+      /* DOM 与文档失配 */
+    }
+    if (tablePos < 0) return
+    movePmColumn(view, tablePos, drag.from, drag.over, { recordHistory: true, scroll: false })
+    window.requestAnimationFrame(() => {
+      if (colSettingsOpen.value && colSettingsTable?.isConnected) {
+        colSettingsItems.value = readTableColItems(colSettingsTable)
+      }
+    })
+  }
+
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+}
+
+function onDocMousedownColSettings(e: MouseEvent): void {
+  if (!colSettingsOpen.value) return
+  const target = e.target as Node | null
+  if (target && (colSettingsPop.value?.contains(target) || colHandleLayer?.contains(target))) return
+  closeColSettings()
+}
+
+function onWinKeydownColSettings(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && colSettingsOpen.value) closeColSettings()
+}
 
 function buildHandleLayer(cls: string, btnCls: string, icon: string, title: string): [HTMLDivElement, HTMLButtonElement] {
   const layer = document.createElement('div')
@@ -1460,6 +1615,7 @@ function buildHandleLayer(cls: string, btnCls: string, icon: string, title: stri
   layer.addEventListener('mouseenter', cancelHandleHide)
   // 从把手回到编辑器时保留（位置由宿主 mousemove 接着维护），其余情况延迟收起
   layer.addEventListener('mouseleave', (e) => {
+    if (colSettingsOpen.value && cls.includes('col')) return
     const rt = e.relatedTarget as Node | null
     if (rt && host.value?.contains(rt)) return
     scheduleHideTableHandles()
@@ -1470,11 +1626,8 @@ function buildHandleLayer(cls: string, btnCls: string, icon: string, title: stri
     e.stopPropagation()
     cancelHandleHide()
     const view = getView()
-    if (cls.includes('col') && colHandleTable && colHandleIndex >= 0) {
-      const table = colHandleTable
-      const col = colHandleIndex
-      hideTableHandles()
-      if (view) startColDrag(view, table, col, e.clientX)
+    if (cls.includes('col') && colHandleTable) {
+      toggleColSettings(colHandleTable, btn)
     } else if (rowHandleTable && rowHandleIndex >= 1) {
       const table = rowHandleTable
       const row = rowHandleIndex
@@ -1486,9 +1639,9 @@ function buildHandleLayer(cls: string, btnCls: string, icon: string, title: stri
   return [layer, btn]
 }
 
-function hideColHandle(): void {
+function hideColHandle(force = false): void {
+  if (colSettingsOpen.value && !force) return
   colHandleTable = null
-  colHandleIndex = -1
   if (colHandleLayer) colHandleLayer.style.display = 'none'
 }
 
@@ -1534,39 +1687,37 @@ function onHostLeaveForHandles(e: MouseEvent): void {
   scheduleHideTableHandles()
 }
 
-/** 滚动：表格跟着位移，把手与边界高亮线立即收起避免残影 */
+/** 滚动：表格跟着位移，把手、列设置面板与边界高亮线立即收起避免残影 */
 function onHostScrollTables(): void {
+  closeColSettings()
   hideTableHandles()
   hideColBoundaryFeedback()
 }
 
-/** 只在「当前列」表头上方显示列把手 */
-function showColHandle(table: HTMLTableElement, index: number): void {
+/** 在表头行左侧显示「列设置」按钮（与数据行把手垂直对齐，避免与表头上方工具条重叠） */
+function showColHandle(table: HTMLTableElement): void {
   const header = table.rows[0]
-  if (!header || index < 0 || index >= header.cells.length) {
+  if (!header) {
     hideColHandle()
     return
   }
-  const r = header.cells[index].getBoundingClientRect()
+  const r = header.getBoundingClientRect()
+  const tableRect = table.getBoundingClientRect()
   const hostRect = host.value?.getBoundingClientRect()
-  // 横向滚动后跑出可视区的列不给把手（点到看不见的地方会拖错列）
-  if (hostRect && (r.right <= hostRect.left + 2 || r.left >= hostRect.right - 2)) {
+  if (hostRect && (r.bottom <= hostRect.top + 2 || r.top >= hostRect.bottom - 2)) {
     hideColHandle()
     return
   }
   if (!colHandleLayer || !colHandleBtn) {
-    const [layer, btn] = buildHandleLayer('luci-col-handles', 'luci-col-handle', GRIP_V, t('table.dragCol'))
+    const [layer, btn] = buildHandleLayer('luci-col-handles', 'luci-col-handle', COL_SETTINGS_ICON, t('table.colSettings'))
     colHandleLayer = layer
     colHandleBtn = btn
   }
   colHandleTable = table
-  colHandleIndex = index
   colHandleLayer.style.display = ''
-  colHandleBtn.dataset.col = String(index)
-  colHandleBtn.style.left = `${Math.round(r.left + r.width / 2 - TBL_HANDLE_W / 2)}px`
-  // 表头贴近编辑区顶时把手别飘到编辑区外（工具条/标签栏上）
-  const top = r.top - TBL_HANDLE_H - 4
-  colHandleBtn.style.top = `${Math.round(hostRect ? Math.max(hostRect.top + 2, top) : top)}px`
+  const left = tableRect.left - TBL_HANDLE_W - 6
+  colHandleBtn.style.left = `${Math.round(hostRect ? Math.max(hostRect.left + 2, left) : left)}px`
+  colHandleBtn.style.top = `${Math.round(r.top + r.height / 2 - TBL_HANDLE_H / 2)}px`
 }
 
 /** 只在「当前行」左侧显示行把手（表头行 0 不给：表头不可移动） */
@@ -1613,7 +1764,7 @@ function syncTableHandles(target: HTMLElement | null): void {
     return
   }
   cancelHandleHide()
-  showColHandle(table, cell.cellIndex)
+  showColHandle(table)
   const rowEl = cell.parentElement
   showRowHandle(table, rowEl instanceof HTMLTableRowElement ? rowEl.rowIndex : -1)
 }
@@ -2837,6 +2988,8 @@ onMounted(() => {
   window.addEventListener('keydown', onWinKeydown)
   document.addEventListener('mousedown', onDocMousedownElCellBg, true)
   window.addEventListener('blur', onWinBlurElCellBg)
+  document.addEventListener('mousedown', onDocMousedownColSettings, true)
+  window.addEventListener('keydown', onWinKeydownColSettings)
   onFindStatus(syncFindStatus)
   // 重挂载（从其它模式切回）恢复：锚先置 pending（初始图片加载期间即可钉住），
   // create 完成后精确对齐
@@ -3090,6 +3243,9 @@ onBeforeUnmount(() => {
   host.value?.removeEventListener('mousemove', onHostMouseMoveTableCursor)
   host.value?.removeEventListener('mouseleave', onHostLeaveForHandles)
   host.value?.removeEventListener('scroll', onHostScrollTables)
+  closeColSettings()
+  document.removeEventListener('mousedown', onDocMousedownColSettings, true)
+  window.removeEventListener('keydown', onWinKeydownColSettings)
   colHandleLayer?.remove()
   colHandleLayer = null
   colHandleTable = null
@@ -3434,6 +3590,33 @@ watch(
             @select="onElCellBgSelect"
           />
         </div>
+        <div
+          v-if="colSettingsOpen"
+          ref="colSettingsPop"
+          class="col-settings-pop"
+          :style="{ left: `${colSettingsPos.left}px`, top: `${colSettingsPos.top}px` }"
+          @mousedown.prevent
+          @contextmenu.prevent
+        >
+          <div class="col-settings-head">
+            <span class="col-settings-title">{{ $t('table.colSettings') }}</span>
+            <span class="col-settings-count">{{ colSettingsItems.length }}</span>
+          </div>
+          <div class="col-settings-list" :class="{ 'is-reordering': !!colSettingsDrag }">
+            <div
+              v-for="item in colSettingsItems"
+              :key="item.index"
+              class="col-settings-item"
+              :class="{ 'is-dragging': colSettingsDrag?.from === item.index }"
+              :style="colSettingsItemStyle(item.index)"
+              :title="$t('table.dragCol')"
+              @mousedown="onColSettingsItemMouseDown(item.index, $event)"
+            >
+              <span class="col-settings-grip" v-html="GRIP_V" />
+              <span class="col-settings-name">{{ item.label }}</span>
+            </div>
+          </div>
+        </div>
       </Teleport>
     </div>
   </div>
@@ -3571,6 +3754,118 @@ watch(
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: 0 8px 24px rgba(15, 12, 9, 0.28);
+}
+
+.col-settings-pop {
+  position: fixed;
+  z-index: 134;
+  min-width: 196px;
+  max-width: 260px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 12, 9, 0.28);
+  padding: 6px;
+  user-select: none;
+}
+
+.col-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.col-settings-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.col-settings-count {
+  font-size: 11px;
+  color: var(--text-3);
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--bg-soft);
+}
+
+.col-settings-list {
+  max-height: 260px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 3px;
+}
+
+.col-settings-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 8px 0 6px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: grab;
+  will-change: transform;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.col-settings-list.is-reordering .col-settings-item:not(.is-dragging) {
+  opacity: 0.72;
+  transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1), opacity 0.14s ease, background 0.14s ease;
+}
+
+.col-settings-item:hover {
+  background: var(--bg-soft);
+}
+
+.col-settings-item:hover .col-settings-grip {
+  color: var(--text-2);
+}
+
+.col-settings-item.is-dragging {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: var(--accent);
+  font-weight: 500;
+  box-shadow: 0 4px 12px rgba(15, 12, 9, 0.10), 0 1px 3px rgba(15, 12, 9, 0.06);
+  cursor: grabbing;
+  pointer-events: none;
+}
+
+.col-settings-item.is-dragging .col-settings-grip {
+  color: var(--accent);
+}
+
+.col-settings-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+  flex-shrink: 0;
+  transition: color 0.12s ease;
+}
+
+.col-settings-grip :deep(svg) {
+  fill: currentColor;
+}
+
+.col-settings-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .et-sep {
