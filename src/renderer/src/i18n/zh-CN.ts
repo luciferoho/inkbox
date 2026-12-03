@@ -177,6 +177,8 @@ export const zh = {
   'table.gridTip': '选择表格行列',
   'table.dragCol': '拖动调整列顺序',
   'table.dragRow': '拖动调整行顺序',
+  'table.colSettings': '列设置',
+  'table.colEmpty': '第 {n} 列',
   'link.tipCopy': '复制地址',
   'link.tipCopied': '链接地址已复制',
   'link.tipCopyFail': '复制失败（剪贴板不可用）',
