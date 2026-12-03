@@ -38,7 +38,7 @@ import {
 } from '@milkdown/kit/preset/gfm'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
 import { history } from '@milkdown/kit/plugin/history'
-import { replaceAll, $prose, callCommand } from '@milkdown/kit/utils'
+import { $prose, callCommand } from '@milkdown/kit/utils'
 import { NodeSelection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
 import { Fragment, Slice, type Node as PMNode } from '@milkdown/kit/prose/model'
 import { addRowAfter, addRowBefore, deleteRow } from '@milkdown/kit/prose/tables'
@@ -204,7 +204,16 @@ function applyReplace(markdown: string): void {
   applying = true
   try {
     resetLinkSourceGate() // 恢复的光标不自动展开链接（链接展开会锁列宽）
-    editor?.action(replaceAll(toWysiwygSource(markdown)))
+    // 整档替换不入撤销历史：外部重载/切标签是内容源切换，Ctrl+Z 应回退用户
+    // 编辑而非把整档回退到替换前的过期内容（milkdown replaceAll 默认可撤销）
+    editor?.action((ctx) => {
+      const view = ctx.get(editorViewCtx)
+      const doc = ctx.get(parserCtx)(toWysiwygSource(markdown))
+      if (!doc) return
+      const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, doc)
+      tr.setMeta('addToHistory', false)
+      view.dispatch(tr)
+    })
   } finally {
     applying = false
   }
