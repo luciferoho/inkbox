@@ -168,8 +168,10 @@ function scopeSelector(sel: string): string {
   const bridged = bridgeTaskSibling(s)
   if (bridged) s = bridged
   // :root / html / body / #write / content / .write（Typora 正文容器别名）→ SCOPE；
-  // .md-fences（Typora 代码块）→ pre（我们的代码块同样是 pre 元素）；
-  // .CodeMirror-lines 是 Typora 围栏内层（字号/行高/字族），映射到 pre code
+  // .md-fences（Typora 代码块）→ pre（我们的代码块同样是 pre 元素）。
+  // .CodeMirror-lines 不映射：那是 CodeMirror 的行内层，主题常给它带底色
+  // （lightmind 的 background !important 曾整层漏进围栏 code）；字号/字族
+  // 已由 extractCmWrapperStyle / linesRule 提取成令牌，规则本体放行不命中即可
   const out = s
     .replace(
       /(^|[\s>+~(])(:root|html|body|content|#write|\.write)(?![\w-])/gi,
@@ -187,7 +189,12 @@ function scopeSelector(sel: string): string {
     // .md-fences 底色在 Typora 里不会染到元信息块，这里同样不能）
     .replace(/(^|[\s>+~(])pre\.md-fences(?![\w-])/gi, '$1pre:not(.md-meta-block)')
     .replace(/\.md-fences(?![\w-])/gi, 'pre:not(.md-meta-block)')
-    .replace(/\.CodeMirror-lines(?![\w-])/gi, 'code')
+    // thead 桥：Typora 表格有 thead，即显（ProseMirror）表头行在 tbody 首行——
+    // 主题给 thead/thead tr 的表头配色（lightmind/sonnet/kiro/vue/newsprint…）
+    // 不桥接则即显侧整行丢失。先桥「thead tr」成对形式（tr 不能嵌 tr），
+    // 再桥裸 thead；:is 取两侧各自命中的分支
+    .replace(/(^|[\s>+~(])thead\s+tr(?![\w-])/gi, '$1:is(thead tr, tr:first-child)')
+    .replace(/(^|[\s>+~(])thead(?![\w-])/gi, '$1:is(thead, tr:first-child)')
     // Typora 惯用内部类 → 我们预览/即显两侧 DOM 都命中的等价物
     // .md-heading 是 Typora 阅读视图给标题加的类（预览渲染不带）；剥掉后
     // 主题的 h3-h6 尾部图标等规则才能命中（phycat 实测全部图标丢失）。
@@ -1139,14 +1146,17 @@ ${SCOPE} pre:not(.md-meta-block):not(.md-mermaid) > code {
     ? parseFloat(fencePad.sides) * (/rem|em/i.test(fencePad.sides) ? 16 : 1)
     : 0
   const headerFix: string[] = []
+  // 选择器带 html[data-theme-css] 前缀：特异性 (0,6,1)!important 压过主题
+  // 同语义 !important 覆盖（inkbox-classic 的 padding-top:14px!important
+  // (0,5,1) 与本条同出管线后段，曾按同特异度让首行钻到浮层语言栏底下）
   if (!themeHasInFlowStrip(css)) {
     headerFix.push(
-      `${SCOPE} pre:not(.md-meta-block):not(.md-mermaid) {\n  padding-top: max(${fencePad.top ?? '0px'}, calc(28px - var(--code-pad-t, 0px))) !important;\n}`
+      `html[data-theme-css] ${SCOPE} pre:not(.md-meta-block):not(.md-mermaid) {\n  padding-top: max(${fencePad.top ?? '0px'}, calc(28px - var(--code-pad-t, 0px))) !important;\n}`
     )
   }
   if (!hasPad && sidesPx < 14) {
     headerFix.push(
-      `${SCOPE} pre:not(.md-meta-block):not(.md-mermaid) {\n  padding-inline: max(${fencePad.sides ?? '0px'}, 14px) !important;\n}`
+      `html[data-theme-css] ${SCOPE} pre:not(.md-meta-block):not(.md-mermaid) {\n  padding-inline: max(${fencePad.sides ?? '0px'}, 14px) !important;\n}`
     )
   }
   const headerFixCss = headerFix.length
@@ -1278,8 +1288,9 @@ ${SCOPE} .md-toc-title {
 }
 /* 目录内部结构对齐 Typora：缩进交给主题 .md-toc-hN margin-left，
    我们的 ul 缩进/li 间距让位（否则双重缩进）；Typora 的 [TOC] 条目是
-   span 不是 li，主题的 #write li:before 列表连接线（绿竖线）碰不到它，
-   我们是真 ul/li 会被连带——目录内排除 */
+   span 不是 li，主题的 #write li:before 列表连接线（morandi 绿竖线，
+   !important 同特异性靠序位本会压过这里）碰不到它，目录内排除——
+   :is 复合把特异性抬到 (0,6,1)!important，压过主题 #write li:before (0,4,1)!important */
 ${SCOPE} .md-toc ul {
   padding-left: 0 !important;
   margin: 0 !important;
@@ -1288,8 +1299,8 @@ ${SCOPE} .md-toc li {
   /* 只收纵向间距；margin-left 是主题 .md-toc-hN 的层级缩进，不能拦 */
   margin-block: 0 !important;
 }
-${SCOPE} .md-toc li::before {
-  content: none;
+${SCOPE} :is(.md-toc, .md-toc .md-toc-content) li::before {
+  content: none !important;
 }
 /* 目录条目颜色：Typora 里 #write a{color:主色} 的 ID 特异性 (1,0,1) 压过
    .md-toc-item a{color:inherit}，条目呈链接主色（phycat 实测绿）；作用域化
@@ -1308,6 +1319,13 @@ ${SCOPE} .footnote-item em {
 }
 ${SCOPE} .footnote-item p {
   text-align: left;
+}
+/* 预览的 front matter 内层 pre 必须继承外卡字号：主题的通用 pre 字号
+   （pre:not(.md-meta-block) 也命中 .md-fm-pre）会与内置外卡 0.84em 叠乘
+   （claude-like/eyes-green 实测 10.7px）；主题自己的元信息块样式映射在
+   外层 :is(pre.md-meta-block, .fm-block) 上，不受影响 */
+${SCOPE} pre.md-fm-pre {
+  font-size: inherit !important;
 }
 /* 内置的「釉珠」装饰与自绘件是内置模式的设计语言，主题模式下必须让位：
    主题有自己的标题装饰（phycat 的 span 内编号/图标片）、引用装饰（✨）、
@@ -1400,12 +1418,15 @@ ${SCOPE} pre code {
 /* Mermaid 图表容器：Typora 里图表不是代码块——主题的 pre/.md-fences 底色
    不能画在图表外壳上（即显侧图表外壳就是 pre.md-mermaid，语言栏留位会
    露出主题 pre 的近黑底色，变成图表上方一道黑带）。内置卡片底/内边距
-   一并让位，图表直接落在页面底上，与 Typora 观感一致 */
-${SCOPE} :is(.mermaid, .md-mermaid, pre.md-mermaid, .md-mermaid-render) {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  padding: 0;
+   一并让位，图表直接落在页面底上，与 Typora 观感一致。
+   :is 连写两遍抬特异性到 (0,5,2)，!important 压过主题的
+   background-color !important（vue 的 #F8F8F8 !important 实测）：
+   图表壳不是代码块，属于应用级口径 */
+${SCOPE} :is(.mermaid, .md-mermaid, pre.md-mermaid, .md-mermaid-render):is(.mermaid, .md-mermaid, pre.md-mermaid, .md-mermaid-render) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
 }
 ${SCOPE} .md-mermaid-render {
   margin-top: 0;
@@ -1548,7 +1569,9 @@ function themeTaskCircleEscape(css: string): string | null {
  *  统一恢复原生外观与尺寸，仅保留主题强调色（accent-color 由 preview/wysiwyg
  *  的默认规则提供）。主题自绘时整段不发（见 TASK_CHECKBOX_TAKEOVER） */
 const TASK_CHECKBOX_GUARD = `
-/* 主题模式：任务复选框防护（主题未自绘复选框时才注入） */
+/* 主题模式：任务复选框防护（主题未自绘复选框时才注入）。
+   无定位声明：原生复选框内联在段首文字流里（Typora 未装主题的原生观感）；
+   内置的悬挂定位规则已随内置模式一起门控，不会再把它拉到沟槽里 */
 html[data-theme-css] .task-item-checkbox {
   -webkit-appearance: checkbox !important;
   appearance: checkbox !important;
@@ -1558,6 +1581,7 @@ html[data-theme-css] .task-item-checkbox {
   border: 0 !important;
   border-radius: 3px !important;
   background: none !important;
+  accent-color: var(--accent);
   vertical-align: -1.5px !important;
 }
 html[data-theme-css] .task-item-checkbox::before {
@@ -1583,6 +1607,20 @@ const TASK_CHECKBOX_TAKEOVER = `
 html[data-theme-css] .task-item-checkbox {
   -webkit-appearance: none;
   appearance: none;
+}
+/* 主机几何默认值：内置自绘框的悬挂定位随内置规则一起门控后，自绘主题里
+   没写 left/尺寸的（lightmind 只有 margin）仍需要默认锚点；主题自己写了
+   （phycat -19px/-22px、morandi 4px、sonnet）按 (0,4,x) 照常覆盖。
+   横向 margin 一并归零：绝对定位下主题的 margin-left（newsprint -1.7em，
+   其 Typora 内联按钮几何）会与默认 left 双重偏移、把圆圈推出列外；
+   圆形逃逸补偿（下方按序后置）与主题自己的 margin 仍可覆盖 */
+html[data-theme-css] .task-item-checkbox {
+  position: absolute;
+  left: -1.5em;
+  width: 1em;
+  height: 1em;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
 }
 /* 恢复 Typora 几何：任务项不吃内联复选框的负 margin 补偿，圆圈悬在沟槽。
    (0,3,1) 严格压过内置 li 负 margin 规则 (0,2,1)（不靠样式表顺序），又低于
@@ -1753,7 +1791,8 @@ export async function processThemeCss(
     TASK_CHECKBOX_TAKEOVER +
     (contentSizing ? TASK_CHECKBOX_CONTENT_SIZE : '') +
     (circleEscape
-      ? `\n/* 圆形逃逸补偿（::before 右偏 ${circleEscape} 逃出 input 盒盖住正文）：input 等距左移 */\nhtml[data-theme-css] .task-item-checkbox { margin-left: -${circleEscape}; }\n`
+      ? `\n/* 圆形逃逸补偿（::before 右偏 ${circleEscape} 逃出 input 盒盖住正文）：input 等距左移。
+   !important 与上方横向 margin 归零同优，靠本块后序取胜 */\nhtml[data-theme-css] .task-item-checkbox { margin-left: -${circleEscape} !important; }\n`
       : '')
   // flex gap 补距：捕获与读取必须同处同步段（themeFlexGap 是模块级单槽，
   // 中间隔 await 会被并发的 processThemeCss 串扰）

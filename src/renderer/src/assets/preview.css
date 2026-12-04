@@ -25,7 +25,9 @@
 }
 
 /* 标题：一套「釉珠」符号——一级底部墨起线，二级实心菱珠，三级空心菱珠；
-   四至六级不加符号，靠字号/字重/颜色分级。菱珠用行内盒（折行留在首行） */
+   四至六级不加符号，靠字号/字重/颜色分级。菱珠用行内盒（折行留在首行）。
+   伪元素盒样式仅内置模式生效（主题模式下残留会污染主题的同位伪元素，
+   phycat 自动编号/esther 装饰实测——与 wysiwyg.css 同口径） */
 .md-preview h1,
 .md-preview h2,
 .md-preview h3,
@@ -44,7 +46,7 @@
   padding-bottom: 0.42em;
 }
 /* 底部发丝线（右端渐隐）+ 起笔处一段青线压在线上 */
-.md-preview h1::after {
+html:not([data-theme-css]) .md-preview h1::after {
   content: '';
   position: absolute;
   left: 0;
@@ -53,7 +55,7 @@
   height: 1px;
   background: linear-gradient(90deg, var(--border) 0 58%, transparent 94%);
 }
-.md-preview h1::before {
+html:not([data-theme-css]) .md-preview h1::before {
   content: '';
   position: absolute;
   left: 0;
@@ -67,7 +69,7 @@
   font-size: 1.45em;
   margin: 1.9em 0 0.7em;
 }
-.md-preview h2::before {
+html:not([data-theme-css]) .md-preview h2::before {
   content: '';
   display: inline-block;
   width: 0.38em;
@@ -82,7 +84,7 @@
   font-size: 1.22em;
   margin: 1.65em 0 0.55em;
 }
-.md-preview h3::before {
+html:not([data-theme-css]) .md-preview h3::before {
   content: '';
   display: inline-block;
   box-sizing: border-box;
@@ -286,8 +288,9 @@ html[data-theme-css] .md-preview .md-front-matter {
   padding: 0;
 }
 
-/* 引用：淡青底 + 左侧青线 + 齐首行的悬挂引号；嵌套叠深、内层不再画引号 */
-.md-preview blockquote:not(.md-alert) {
+/* 引用：淡青底 + 左侧青线 + 齐首行的悬挂引号；嵌套叠深、内层不再画引号。
+   仅内置模式（主题的引用卡自成设计，内置边距/底色参与级联会压变形） */
+html:not([data-theme-css]) .md-preview blockquote:not(.md-alert) {
   position: relative;
   margin: 1.2em 0;
   padding: 0.72em 1.15em 0.72em 2.2em;
@@ -297,7 +300,7 @@ html[data-theme-css] .md-preview .md-front-matter {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   color: var(--text);
 }
-.md-preview blockquote::before {
+html:not([data-theme-css]) .md-preview blockquote::before {
   content: '\201C';
   position: absolute;
   left: 0.62em;
@@ -315,18 +318,18 @@ html[data-theme-css] .md-preview .md-front-matter {
 .md-preview blockquote > :last-child:not(pre) {
   margin-bottom: 0;
 }
-.md-preview blockquote blockquote:not(.md-alert) {
+html:not([data-theme-css]) .md-preview blockquote blockquote:not(.md-alert) {
   margin: 0.6em 0;
   padding: 0.55em 1em 0.55em 1.1em;
   border-left-width: 2px;
   border-radius: 0 8px 8px 0;
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
-.md-preview blockquote blockquote:not(.md-alert)::before {
+html:not([data-theme-css]) .md-preview blockquote blockquote:not(.md-alert)::before {
   content: none;
 }
-/* 提示块自带标签图标与色条，不再叠加悬挂引号 */
-.md-preview blockquote.md-alert::before {
+/* 提示块自带标签图标与色条，不再叠加悬挂引号（与 wysiwyg.css 同口径的门控优先级） */
+html:not([data-theme-css]) .md-preview blockquote.md-alert::before {
   content: none;
 }
 /* 引用块内段落沿用正文段落间距（设计稿如此）；首尾块由 first/last-child 归零 */
@@ -373,8 +376,10 @@ html[data-theme-css] .md-preview .md-front-matter {
 .md-preview :where(li.task-list-item) > p:only-child {
   margin: 0;
 }
-/* 任务勾选框：自绘方框（1.5px 描边，勾选后填主色 + 浅色勾） */
-.md-preview .task-item-checkbox {
+/* 任务勾选框：自绘方框（1.5px 描边，勾选后填主色 + 浅色勾）。
+   仅内置模式：主题模式下由管线按主题内容二选一（自绘接管/原生防护），
+   内置盒残留会与主题自绘叠成双框 */
+html:not([data-theme-css]) .md-preview .task-item-checkbox {
   -webkit-appearance: none;
   appearance: none;
   box-sizing: border-box;
@@ -392,7 +397,7 @@ html[data-theme-css] .md-preview .md-front-matter {
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.md-preview .task-item-checkbox::after {
+html:not([data-theme-css]) .md-preview .task-item-checkbox::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -406,11 +411,11 @@ html[data-theme-css] .md-preview .md-front-matter {
   opacity: 0;
   transition: opacity 0.12s ease;
 }
-.md-preview .task-item-checkbox:checked {
+html:not([data-theme-css]) .md-preview .task-item-checkbox:checked {
   background: var(--accent);
   border-color: var(--accent);
 }
-.md-preview .task-item-checkbox:checked::after {
+html:not([data-theme-css]) .md-preview .task-item-checkbox:checked::after {
   opacity: 1;
 }
 /* 已完成项文字转次要色（只在内置模式：主题有自己的勾选态写法，别抢） */
@@ -440,9 +445,6 @@ html:not([data-theme-css]) .md-preview li.task-list-item:has(input:checked) > p 
 }
 .md-preview th,
 .md-preview td {
-  border: 0;
-  border-right: 1px solid color-mix(in srgb, var(--text-2) 30%, var(--bg));
-  border-bottom: 1px solid color-mix(in srgb, var(--text-2) 30%, var(--bg));
   padding: 0.58em 0.95em;
   text-align: left;
   vertical-align: top;
@@ -451,20 +453,28 @@ html:not([data-theme-css]) .md-preview li.task-list-item:has(input:checked) > p 
   /* 与主题模式一致的列下限：auto 布局会把可断行列压成一字宽 */
   min-width: 4em;
 }
-.md-preview table > :first-child > tr:first-child > th,
-.md-preview table > :first-child > tr:first-child > td {
+/* 框线（外框略深、内线发丝）仅内置模式：主题模式的表格框线交主题，
+   内置外框 (0,4,3) 会压过主题的 th/td 边框色造成内外线两色 */
+html:not([data-theme-css]) .md-preview th,
+html:not([data-theme-css]) .md-preview td {
+  border: 0;
+  border-right: 1px solid color-mix(in srgb, var(--text-2) 30%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--text-2) 30%, var(--bg));
+}
+html:not([data-theme-css]) .md-preview table > :first-child > tr:first-child > th,
+html:not([data-theme-css]) .md-preview table > :first-child > tr:first-child > td {
   border-top: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-.md-preview tr > th:first-child,
-.md-preview tr > td:first-child {
+html:not([data-theme-css]) .md-preview tr > th:first-child,
+html:not([data-theme-css]) .md-preview tr > td:first-child {
   border-left: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-.md-preview table > :last-child > tr:last-child > th,
-.md-preview table > :last-child > tr:last-child > td {
+html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > th,
+html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > td {
   border-bottom-color: color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-.md-preview tr > th:last-child,
-.md-preview tr > td:last-child {
+html:not([data-theme-css]) .md-preview tr > th:last-child,
+html:not([data-theme-css]) .md-preview tr > td:last-child {
   border-right-color: color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
 html:not([data-theme-css]) .md-preview table > :first-child > tr:first-child > :first-child {
@@ -479,8 +489,11 @@ html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > :fi
 html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > :last-child {
   border-bottom-right-radius: 8px;
 }
-.md-preview th {
+/* 表头淡底仅内置模式（主题表头配色由主题的 thead/tr/th 规则接管） */
+html:not([data-theme-css]) .md-preview th {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.md-preview th {
   font-family: var(--font-body);
   font-weight: 600;
 }
@@ -510,8 +523,10 @@ html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > :la
 }
 
 /* 其他 */
-/* 分割线：两端渐隐 + 正中缺口 + 缺口里一枚实心菱珠（与二级标题同一个符号） */
-.md-preview hr {
+/* 分割线：两端渐隐 + 正中缺口 + 缺口里一枚实心菱珠（与二级标题同一个符号）。
+   仅内置模式：主题的 hr 与内置线同锚点，缺口渐变与主题 border/背景叠加成双线
+   （phycat 浅色/sonnet/inkbox-classic 实测），菱珠盒属性残留会拧转主题图标 */
+html:not([data-theme-css]) .md-preview hr {
   border: none;
   height: 1px;
   width: auto;
@@ -530,7 +545,7 @@ html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > :la
   position: relative;
   overflow: visible;
 }
-.md-preview hr::after {
+html:not([data-theme-css]) .md-preview hr::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -543,18 +558,22 @@ html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > :la
   transform: rotate(45deg);
 }
 /* 脚注分隔线不画菱珠 */
-.md-preview hr.footnotes-sep::after,
-.md-preview hr.footnote-sep::after {
+html:not([data-theme-css]) .md-preview hr.footnotes-sep::after,
+html:not([data-theme-css]) .md-preview hr.footnote-sep::after {
   content: none;
 }
 /* 连续空行占位（高度 = 源码里超出一行的空行数 × 行高，由 Preview 插入） */
 .md-preview .blank-gap {
   pointer-events: none;
 }
+/* 图片：max-width 是功能约束（两种模式都要）；圆角与 1px 收边是内置装饰，
+   主题图片自带圆角/描边时不能叠加 */
 .md-preview img {
   max-width: 100%;
-  border-radius: 10px;
   cursor: zoom-in;
+}
+html:not([data-theme-css]) .md-preview img {
+  border-radius: 10px;
   /* 1px 收边：浅色图浮在浅底上不至于"没边" */
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--border) 85%, transparent);
 }
@@ -746,8 +765,9 @@ html[data-theme-css] .hljs-section {
   background: color-mix(in srgb, var(--text) 20%, transparent);
 }
 
-/* [TOC] 目录块：发丝线卡片 + 题头菱珠 */
-.md-preview .md-toc {
+/* [TOC] 目录块：发丝线卡片 + 题头菱珠（卡片外观仅内置模式：主题模式下
+   主题的 .md-toc 规则接管，内置卡不能叠在上面） */
+html:not([data-theme-css]) .md-preview .md-toc {
   background: none;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -755,7 +775,7 @@ html[data-theme-css] .hljs-section {
   margin: 1.4em 0;
   font-size: 0.93em;
 }
-.md-preview .md-toc-title {
+html:not([data-theme-css]) .md-preview .md-toc-title {
   display: block;
   font-family: var(--font-body);
   font-size: 0.74em;
@@ -765,7 +785,7 @@ html[data-theme-css] .hljs-section {
   color: var(--text-2);
   margin: 0 0 0.6em;
 }
-.md-preview .md-toc-title::before {
+html:not([data-theme-css]) .md-preview .md-toc-title::before {
   content: '';
   display: inline-block;
   width: 0.42em;
@@ -856,8 +876,9 @@ html[data-theme-css] .hljs-section {
   display: inline-block;
 }
 
-/* ---------- YAML front matter 元信息块（ROADMAP 1.7）---------- */
-.md-preview .md-front-matter {
+/* ---------- YAML front matter 元信息块（ROADMAP 1.7）----------
+   虚线卡仅内置模式（主题模式下主题的 pre.md-meta-block 规则经管线映射接管） */
+html:not([data-theme-css]) .md-preview .md-front-matter {
   margin: 1.2em 0;
   padding: 0.9em 1.2em;
   border: 1px dashed color-mix(in srgb, var(--text-2) 40%, transparent);
