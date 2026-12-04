@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useUiStore } from '@/stores/ui'
 
-/** 自绘弹框（墨匣纸面风格）：二选一确认框 + 多选弹框（关窗未保存检查等） */
+/** 自绘弹框（内置风格）：二选一确认框 + 多选弹框（关窗未保存检查等） */
 const ui = useUiStore()
 const cancelBtn = ref<HTMLButtonElement | null>(null)
 

@@ -111,7 +111,7 @@ export const zh = {
 
   // 欢迎页
   'welcome.hero': '落笔即章',
-  'welcome.sub': '墨匣纸面 · 即时渲染 Markdown 编辑器',
+  'welcome.sub': '墨匣 · 即时渲染 Markdown 编辑器',
   'welcome.newDoc': '新建文档',
   'welcome.openFile': '打开文件',
   'welcome.openFolder': '打开文件夹',
@@ -588,7 +588,7 @@ export const zh = {
   'settings.sec': '{n} 秒',
   /* M3 外观扩展 */
   'settings.themeCss': '主题样式',
-  'settings.themeDefault': '内置（墨匣纸面）',
+  'settings.themeDefault': '内置',
   'settings.openThemesDir': '打开主题目录',
   'settings.themeDirRow': '主题与字体目录：{dir}',
   'settings.themeCssHint': '目录里的 .css 文件，覆盖设计令牌即可换肤；兼容常见 Typora 主题变量。',
@@ -635,7 +635,7 @@ export const zh = {
   'menubar.panelOutline': '大纲面板',
   'menubar.panelWorkspace': '工作区面板',
   'menubar.panelSearch': '搜索面板',
-  'menubar.themeBuiltin': '内置（墨匣纸面）',
+  'menubar.themeBuiltin': '内置',
   'menubar.openThemesDir': '打开主题目录',
   'menubar.moreThemes': '更多外观设置…',
   'menubar.sampleDoc': '功能示例文档',

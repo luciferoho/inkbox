@@ -53,7 +53,7 @@ const zh = {
   mSample: '打开功能示例文档',
   mAbout: '关于墨匣',
   aboutBrand: '墨匣 Inkbox',
-  aboutDetail: '墨匣纸面 Markdown 编辑器 · Electron + Vue\n原创界面设计，详见 DESIGN.md',
+  aboutDetail: '墨匣 Inkbox · 即时渲染 Markdown 编辑器 · Electron + Vue\n原创界面设计，详见 DESIGN.md',
   // 托盘
   trayTooltip: '墨匣 Inkbox · 落笔即章',
   trayOpen: '打开墨匣',
@@ -80,7 +80,7 @@ const zh = {
   // 系统文件关联（右键菜单/默认应用）
   ctxOpenInkbox: '在 Inkbox 中打开',
   assocDocType: 'Inkbox 文档',
-  assocAppDesc: '墨匣纸面 Markdown 编辑器'
+  assocAppDesc: '墨匣 Inkbox · 即时渲染 Markdown 编辑器'
 }
 
 const en: typeof zh = {
@@ -126,7 +126,7 @@ const en: typeof zh = {
   mSample: 'Open Feature Tour',
   mAbout: 'About Inkbox',
   aboutBrand: 'Inkbox',
-  aboutDetail: 'Inkbox Paper Markdown editor · Electron + Vue\nOriginal UI design, see DESIGN.md',
+  aboutDetail: 'Inkbox · real-time Markdown editor · Electron + Vue\nOriginal UI design, see DESIGN.md',
   trayTooltip: 'Inkbox · Write, flow',
   trayOpen: 'Open Inkbox',
   trayQuit: 'Quit',
