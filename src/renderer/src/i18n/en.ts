@@ -109,7 +109,7 @@ export const en: MsgSchema = {
 
   // Welcome page
   'welcome.hero': 'Write, flow',
-  'welcome.sub': 'Inkbox Paper · real-time Markdown editor',
+  'welcome.sub': 'Inkbox · real-time Markdown editor',
   'welcome.newDoc': 'New document',
   'welcome.openFile': 'Open file',
   'welcome.openFolder': 'Open folder',
@@ -590,7 +590,7 @@ export const en: MsgSchema = {
   'settings.sec': '{n} s',
   /* M3 appearance */
   'settings.themeCss': 'Theme style',
-  'settings.themeDefault': 'Built-in (paper)',
+  'settings.themeDefault': 'Built-in',
   'settings.openThemesDir': 'Open themes folder',
   'settings.themeDirRow': 'Themes & fonts folder: {dir}',
   'settings.themeCssHint': 'CSS files in this folder override design tokens; common Typora theme variables are supported.',
@@ -637,7 +637,7 @@ export const en: MsgSchema = {
   'menubar.panelOutline': 'Outline Panel',
   'menubar.panelWorkspace': 'Workspace Panel',
   'menubar.panelSearch': 'Search Panel',
-  'menubar.themeBuiltin': 'Built-in (Inkbox Paper)',
+  'menubar.themeBuiltin': 'Built-in',
   'menubar.openThemesDir': 'Open Themes Folder',
   'menubar.moreThemes': 'Appearance Settings…',
   'menubar.sampleDoc': 'Sample Document',
