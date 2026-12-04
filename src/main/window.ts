@@ -37,7 +37,8 @@ export function createSplashWindow(): void {
     width: Math.min(1280, Math.max(968, wa.width - 40)),
     height: Math.min(840, Math.max(620, wa.height - 40)),
     frame: false,
-    show: true,
+    // 先不显示：等首帧（星标 + 字标）画好再 show，否则窗口先以空白暗块出现一闪
+    show: false,
     backgroundColor: '#1d1814',
     // 静态页：无 preload、不进任务栏（避免一闪而过的任务栏项）
     skipTaskbar: true,
@@ -46,6 +47,9 @@ export function createSplashWindow(): void {
     maximizable: false
   })
   splashWin.on('system-context-menu', (e) => e.preventDefault())
+  splashWin.on('ready-to-show', () => {
+    if (splashWin && !splashWin.isDestroyed()) splashWin.show()
+  })
   if (process.env.ELECTRON_RENDERER_URL) {
     // 环境变量自带尾斜杠（…5173/），拼接时去掉避免双斜杠
     void splashWin.loadURL(process.env.ELECTRON_RENDERER_URL.replace(/\/+$/, '') + '/splash.html')
@@ -72,7 +76,10 @@ export function createAppWindow(doc?: DetachDoc): BrowserWindow {
     // 原创设计：自绘一体化标题栏（见 DESIGN.md），Windows 先行
     frame: false,
     show: false,
-    backgroundColor: themeBackgroundColor(),
+    // 有开屏窗时用开屏底色做初始背景：主窗口 visible 的那一帧若背景先出，
+    // 深色与开屏页一致不闪；内容就绪后再换回主题底色。
+    // （此前直接取主题底色，浅色主题下交接瞬间会闪一下白）
+    backgroundColor: splashWin ? '#1d1814' : themeBackgroundColor(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -175,8 +182,11 @@ export function createAppWindow(doc?: DetachDoc): BrowserWindow {
     // 避免放大态下 CSS 视口小于布局最小宽度导致右侧截断
     win.webContents.setZoomFactor(1)
     win.show()
-    // 主窗口可见即完成开屏使命：页内同视觉的 boot-splash 仍覆盖会话恢复过程
-    closeSplashWindow()
+    // 主窗口可见即完成开屏使命：页内同视觉的 boot-splash 仍覆盖会话恢复过程。
+    // 延后一帧销毁：让主窗口先完成一次合成，避免两个窗口交接处露出桌面
+    setTimeout(closeSplashWindow, 60)
+    // 换回主题底色（此后 resize/首帧闪色都跟主题走）
+    win.setBackgroundColor(themeBackgroundColor())
   })
 
   // 自绘标题栏需要同步最大化/置顶状态（加载完成后重发一次，避免早于渲染层订阅而丢失）
