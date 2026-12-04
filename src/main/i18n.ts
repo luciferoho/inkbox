@@ -53,7 +53,7 @@ const zh = {
   mSample: '打开功能示例文档',
   mAbout: '关于墨匣',
   aboutBrand: '墨匣 Inkbox',
-  aboutDetail: '墨匣 Inkbox · 即时渲染 Markdown 编辑器 · Electron + Vue\n原创界面设计，详见 DESIGN.md',
+  aboutDetail: '墨匣 Inkbox · 本地优先的 Markdown 编辑器 · Electron + Vue\n设计规范见 DESIGN.md',
   // 托盘
   trayTooltip: '墨匣 Inkbox · 落笔即章',
   trayOpen: '打开墨匣',
@@ -126,7 +126,7 @@ const en: typeof zh = {
   mSample: 'Open Feature Tour',
   mAbout: 'About Inkbox',
   aboutBrand: 'Inkbox',
-  aboutDetail: 'Inkbox · real-time Markdown editor · Electron + Vue\nOriginal UI design, see DESIGN.md',
+  aboutDetail: 'Inkbox · local-first Markdown editor · Electron + Vue\nDesign spec: DESIGN.md',
   trayTooltip: 'Inkbox · Write, flow',
   trayOpen: 'Open Inkbox',
   trayQuit: 'Quit',

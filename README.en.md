@@ -14,7 +14,7 @@
 
 ## Introduction
 
-Inkbox (墨匣) is a desktop Markdown editor with a fully original UI, built on Electron + Vue 3 + TypeScript.
+Inkbox (墨匣) is a local-first desktop Markdown editor — live WYSIWYG rendering, a multi-tab workspace, deep table editing, and a Typora theme ecosystem. Built on Electron + Vue 3 + TypeScript.
 
 The interface follows a "workbench" layout: a persistent **ink rail** on the left edge, collapsible side panels, and multiple tabs — everything can be tucked away with one click while writing. Visually it is grounded in warm cream paper with a single teal accent: the accent color only appears on "colored elements" such as heading beads, links, and table headers, while everything else stays neutrally papery. The full design spec lives in [DESIGN.md](./DESIGN.md).
 

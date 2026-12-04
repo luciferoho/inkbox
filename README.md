@@ -14,7 +14,7 @@
 
 ## 简介
 
-墨匣 Inkbox 是一款界面完全原创的桌面 Markdown 编辑器，基于 Electron + Vue 3 + TypeScript。
+墨匣 Inkbox 是一款本地优先的桌面 Markdown 编辑器——即显排版、多标签工作区、深度表格编辑与 Typora 主题生态，基于 Electron + Vue 3 + TypeScript。
 
 界面遵循「工作台」形态：常驻左缘的**墨脊**导航 + 可折叠侧栏 + 多标签，写作时一切可一键收起。视觉上以奶油纸为底、青釉色点睛——主色只出现在标题符珠、链接、表头等着色件上，其余保持纸面中性。完整设计规范见 [DESIGN.md](./DESIGN.md)。
 
