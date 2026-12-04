@@ -2,7 +2,7 @@ import { app, BrowserWindow, protocol, net, session } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { createMainWindow } from './window'
+import { createMainWindow, createSplashWindow } from './window'
 import { createMenu, setShortcutOverrides } from './menu'
 import { registerIpcHandlers } from './ipc'
 import { migrateLegacyThemesDir, registerThemeResourceProtocol } from './ipc/themes'
@@ -86,14 +86,23 @@ if (!gotLock) {
   }
 
   app.whenReady().then(async () => {
+    // 开屏窗最先创建：应用就绪即有视觉反馈（主窗口要等渲染层整包加载）
+    createSplashWindow()
     migrateLegacyConfig()
     // 主题/字体旧位置（C 盘 userData/themes）→ 安装目录/themes 自动迁移
     migrateLegacyThemesDir()
-    // 拼写检查（4.2）：session 级开关与词典串行启用（异步乱序会让词典
-    // 下载不被触发）；锁定英文——只标英文错词，中文经脚本检测直接跳过
-    // （不加载 zh 词典 = 中文永不被标红，规避满屏误报）
-    await session.defaultSession.setSpellCheckerEnabled(true)
-    await session.defaultSession.setSpellCheckerLanguages(['en-US'])
+    // 拼写检查（4.2）：session 级开关与词典串行启用（两者相对顺序必须保持，
+    // 乱序会让词典下载不被触发），但**不 await**——之前串行 await 在这里
+    // 阻塞主窗口创建一秒以上（感知启动慢的主因）；编辑器挂载远晚于窗口
+    // 创建，拼写会话在此之前就绪即可
+    void (async () => {
+      try {
+        await session.defaultSession.setSpellCheckerEnabled(true)
+        await session.defaultSession.setSpellCheckerLanguages(['en-US'])
+      } catch {
+        /* 拼写检查不可用不阻塞启动 */
+      }
+    })()
     // 先检测上次是否异常退出（崩溃/强杀），再留下本次运行锁
     detectAbnormalExitAndMark()
     // 语言偏好要在创建菜单/托盘之前生效
