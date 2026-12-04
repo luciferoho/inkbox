@@ -511,6 +511,9 @@ export const useDocumentsStore = defineStore('documents', {
       let last = -1
       for (const d of list) {
         if (d.path && this.tabs.some((t) => samePath(t.path, d.path))) continue // 同文件已打开
+        // 无路径同名标签（内置 Markdown 语法/示例等）已开：陈旧草稿不重复开标签。
+        // dev 重载常带崩溃标志启动，草稿逐轮复活会把内置文档翻倍（2026-12-04 实测）
+        if (!d.path && this.tabs.some((t) => !t.path && !t.isHome && t.name === d.name)) continue
         const tab: DocTab = {
           id: nextId++,
           path: d.path,

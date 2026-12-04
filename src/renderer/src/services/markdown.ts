@@ -343,6 +343,27 @@ md.core.ruler.push('luci_source_line', (state: StateCore) => {
   }
 })
 
+/* 相邻有序列表分隔哨兵（splitAdjacentOrderedLists 注入的裸 `#` = 空一级标题）：
+   即显侧由 remark 插件 dropSplitHeadings 移除，预览侧此前没有对应步骤——
+   空标题渲染成一条空发丝线，主题（phycat 标题自动编号 + 居中下划线）下
+   放大成漂浮的孤立巨号（2026-12-04 实测）。这里对称移除空一级标题，
+   用户手打的裸 `#` 同样不渲染，两端行为一致 */
+md.core.ruler.push('luci_drop_split_headings', (state: StateCore) => {
+  const toks = state.tokens
+  for (let i = 0; i < toks.length - 2; i++) {
+    if (
+      toks[i].type === 'heading_open' &&
+      toks[i].tag === 'h1' &&
+      toks[i + 1].type === 'inline' &&
+      (toks[i + 1].children?.length ?? 0) === 0 &&
+      toks[i + 2].type === 'heading_close'
+    ) {
+      toks.splice(i, 3)
+      i--
+    }
+  }
+})
+
 /* 标题锚点 id + [TOC] 目录（1-3 级）。
    独占一段的 [TOC]（大小写不限）替换为生成的目录块；标题文本是我们自己
    转义后输出的，不受 html:false 转义策略影响（自定义 token 走专用渲染规则） */
