@@ -1,5 +1,5 @@
 /* ============================================================
-   墨匣 Inkbox · 「墨匣纸面」设计令牌与基础样式（详见 DESIGN.md）
+   墨匣 Inkbox · 内置主题设计令牌与基础样式（详见 DESIGN.md）
    ============================================================ */
 
 :root {
@@ -184,6 +184,23 @@ body {
 ::selection {
   background: var(--selection);
   color: var(--text);
+}
+
+/* 选区保留自定义文字颜色与填充格可读字色：全局 ::selection 会把文字改回
+   基础 --text 色，导致着色文字在选中时被"洗白"；填充格按底色亮度保字色，
+   着色文字按 --luci-fg 原色凸显并改用中性淡选区底，避免与青色选区底撞色 */
+[data-cell-bg][data-cell-tone='light']::selection,
+[data-cell-bg][data-cell-tone='light'] *::selection {
+  color: #2b2620;
+}
+[data-cell-bg][data-cell-tone='dark']::selection,
+[data-cell-bg][data-cell-tone='dark'] *::selection {
+  color: #f5f3ef;
+}
+[data-text-color]::selection,
+[data-text-color] *::selection {
+  color: var(--luci-fg);
+  background: color-mix(in srgb, var(--text) 20%, transparent);
 }
 
 button {

@@ -75,9 +75,20 @@ import {
   detectTable,
   applyTableOp,
   cellStart,
+  splitCells,
+  tableSelectionSpan,
   type TableInfo,
   type TableOp
 } from '@/editor/table-utils'
+import {
+  extractCellBg,
+  isCustomColorPicking,
+  lastCellBgColor,
+  lastTextColor,
+  type ColorKind
+} from '@/editor/color-palette'
+import { cmApplyTextColor, cmCurrentTextColor } from '@/editor/text-color'
+import ColorPalettePanel from '@/components/chrome/ColorPalettePanel.vue'
 import { cmPasteTsv } from '@/editor/tsv-paste'
 import {
   parseImageLine,
@@ -365,6 +376,84 @@ function canDeleteCol(): boolean {
   return !!tableInfo.value && tableInfo.value.colCount > 1
 }
 
+/* 顶部工具条的颜色选择弹层（文字颜色 / 单元格填充共用） */
+const stripColorKind = ref<ColorKind | null>(null)
+const stripColorPos = ref({ left: 0, top: 0 })
+const stripColorPop = ref<HTMLElement | null>(null)
+const stripActiveColor = ref<string | null>(null)
+
+async function toggleStripColor(kind: ColorKind, evt: MouseEvent): Promise<void> {
+  if (stripColorKind.value === kind) {
+    stripColorKind.value = null
+    return
+  }
+  if (view) {
+    if (kind === 'text') {
+      stripActiveColor.value = cmCurrentTextColor(view)
+    } else if (tableInfo.value) {
+      const info = tableInfo.value
+      const idx = info.cursorLine - info.startLine
+      stripActiveColor.value =
+        idx === 1 ? null : extractCellBg(splitCells(view.state.doc.line(info.cursorLine).text)[info.colIndex] ?? '').bg
+    } else {
+      stripActiveColor.value = null
+    }
+  }
+  const btn = evt.currentTarget as HTMLElement | null
+  const r = btn?.getBoundingClientRect()
+  const left = r ? r.left : evt.clientX
+  let top = r ? r.bottom + 4 : evt.clientY
+  stripColorPos.value = { left, top }
+  stripColorKind.value = kind
+  await nextTick()
+  const pop = stripColorPop.value
+  if (!pop) return
+  const pr = pop.getBoundingClientRect()
+  const PAD = 8
+  const finalLeft = Math.max(PAD, Math.min(left, window.innerWidth - pr.width - PAD))
+  if (top + pr.height > window.innerHeight - PAD) {
+    top = Math.max(PAD, (r ? r.top : top) - 4 - pr.height)
+  }
+  stripColorPos.value = { left: finalLeft, top }
+}
+
+function onStripColorSelect(color: string | null): void {
+  const kind = stripColorKind.value
+  stripColorKind.value = null
+  if (!view || !kind) return
+  if (kind === 'text') {
+    cmApplyTextColor(view, color)
+    view.focus()
+    return
+  }
+  if (!tableInfo.value) return
+  const main = view.state.selection.main
+  const toLineCh = (p: number): { line: number; ch: number } => {
+    const l = view!.state.doc.lineAt(p)
+    return { line: l.number, ch: p - l.from }
+  }
+  const span = !main.empty
+    ? tableSelectionSpan(
+        (n) => view!.state.doc.line(n).text,
+        tableInfo.value,
+        toLineCh(main.from),
+        toLineCh(main.to)
+      )
+    : null
+  runTableOp({ kind: 'cell-bg', color, span })
+}
+
+function onDocMousedownStripColor(e: MouseEvent): void {
+  if (!stripColorKind.value || isCustomColorPicking()) return
+  const target = e.target as HTMLElement | null
+  if (target?.closest?.('.strip-color-pop, .strip-color-btn')) return
+  stripColorKind.value = null
+}
+
+function onWinBlurStripColor(): void {
+  if (!isCustomColorPicking()) stripColorKind.value = null
+}
+
 /* ---------- 图片行检测与尺寸/对齐操作（工具条第三上下文） ---------- */
 
 function updateImageInfo(): void {
@@ -556,6 +645,8 @@ onMounted(() => {
   // 拼写检查开关（4.2）：按设置应用 + 跟随设置切换广播
   applySpellcheckAttr(ui.editorPrefs.spellcheck ? 'true' : 'false')
   window.addEventListener('inkbox:spellcheck', onSpellcheckBroadcast)
+  document.addEventListener('mousedown', onDocMousedownStripColor, true)
+  window.addEventListener('blur', onWinBlurStripColor)
   // 启动即开着 Vim 模式：动态加载后挂载（首次引入 lib 再缓存）
   if (ui.vimMode) void syncVim(true)
 })
@@ -596,6 +687,8 @@ onBeforeUnmount(() => {
   host.value?.removeEventListener('mousedown', onHostMousedown)
   host.value?.removeEventListener('paste', onHostPasteTsv, { capture: true })
   window.removeEventListener('inkbox:spellcheck', onSpellcheckBroadcast)
+  document.removeEventListener('mousedown', onDocMousedownStripColor, true)
+  window.removeEventListener('blur', onWinBlurStripColor)
   view?.scrollDOM.removeEventListener('scroll', onScrollDom)
   unregisterCm?.()
   view?.destroy()
@@ -1046,6 +1139,36 @@ watch(
           <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 3.5h10M2 7h10M2 10.5h10" /></svg>
         </button>
         <i class="tb-sep" />
+        <button
+          class="strip-color-btn"
+          :class="{ on: stripColorKind === 'cellBg' }"
+          :title="$t('table.cellBg')"
+          @click="toggleStripColor('cellBg', $event)"
+        >
+          <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.5 7.2 6.8 2.9 10.8 6.9 6.5 11.2z" />
+            <path d="M5.4 2.2 7.2 4" />
+            <path d="M11.6 8.3c.7.9.9 1.6.9 2a1 1 0 0 1-2 0c0-.4.2-1.1 1.1-2z" />
+          </svg>
+          <span class="strip-color-bar" :style="{ background: lastCellBgColor }" />
+        </button>
+        <button
+          class="strip-color-btn"
+          :class="{ on: stripColorKind === 'text' }"
+          :title="$t('color.textColor')"
+          @click="toggleStripColor('text', $event)"
+        >
+          <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3.5 10 7 2.5 10.5 10M4.8 7.5h4.4" />
+          </svg>
+          <span class="strip-color-bar" :style="{ background: lastTextColor }" />
+        </button>
+        <button :title="$t('table.renumberCol')" @click="runTableOp({ kind: 'col-renumber' })">
+          <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.5 3.2h1v3M2.5 6.2h2M2.3 9.2h2.2l-2.2 2.4h2.2M7 4.7h5M7 10.4h5" />
+          </svg>
+        </button>
+        <i class="tb-sep" />
         <button :title="$t('table.deleteTable')" class="danger" @click="runTableOp({ kind: 'table-delete' })">
           <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h8M5.5 4V2.5h3V4M4 4l.5 7.5h5L10 4M6 6.5v3M8 6.5v3" /></svg>
         </button>
@@ -1085,6 +1208,17 @@ watch(
         <button :title="$t('block.highlight')" @click="runCmd(cmdHighlight)">
           <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 11.5h9M8.8 2.2l2.5 2.5-5.4 5.4-3 .5.5-3z" /></svg>
         </button>
+        <button
+          class="strip-color-btn"
+          :class="{ on: stripColorKind === 'text' }"
+          :title="$t('color.textColor')"
+          @click="toggleStripColor('text', $event)"
+        >
+          <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3.5 10 7 2.5 10.5 10M4.8 7.5h4.4" />
+          </svg>
+          <span class="strip-color-bar" :style="{ background: lastTextColor }" />
+        </button>
         <button :title="$t('block.link')" @click="runCmd(cmdLink)">
           <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 8 2L7.2 2.8M8 6a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 6 12l.8-.8" /></svg>
         </button>
@@ -1108,6 +1242,22 @@ watch(
       </template>
     </div>
     <div ref="host" class="cm-host" />
+    <Teleport to="body">
+      <div
+        v-if="stripColorKind"
+        ref="stripColorPop"
+        class="strip-color-pop"
+        :style="{ left: `${stripColorPos.left}px`, top: `${stripColorPos.top}px` }"
+        @mousedown.prevent
+        @contextmenu.prevent
+      >
+        <ColorPalettePanel
+          :kind="stripColorKind"
+          :active-color="stripActiveColor"
+          @select="onStripColorSelect"
+        />
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -1181,6 +1331,34 @@ watch(
 .ctx-strip button:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+.strip-color-btn {
+  position: relative;
+}
+
+.strip-color-btn.on {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.strip-color-bar {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  border: 0.5px solid rgba(0, 0, 0, 0.16);
+}
+
+.strip-color-pop {
+  position: fixed;
+  z-index: 134;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 12, 9, 0.28);
 }
 
 /* 文本字形图标（B/I/S，WPS 习惯）：衬线感弱化，直接用字重/字形表达 */

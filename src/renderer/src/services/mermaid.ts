@@ -10,7 +10,7 @@ export type { MermaidInstance }
  * 两侧的渲染都必须经 withMermaidLock 排队。
  */
 
-/* ---------- 主题配置（墨匣纸面琥珀系，与 preview 原实现一致） ---------- */
+/* ---------- 主题配置（令牌探测失败时的内置兜底色板；实际配色经 rethemeMermaid 从应用令牌派生） ---------- */
 
 const MERMAID_FONT = "'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif"
 

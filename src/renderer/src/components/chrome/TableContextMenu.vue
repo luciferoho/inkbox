@@ -3,6 +3,8 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   closeTableMenu,
   runTableMenuAction,
+  runTableMenuColor,
+  snapshotTableMenuColorTarget,
   tableMenu,
   tableMenuGroups,
   tableMenuTail,
@@ -10,13 +12,16 @@ import {
   type TableMenuGroup,
   type TableMenuItem
 } from '@/editor/table-context-menu'
+import { isCustomColorPicking } from '@/editor/color-palette'
+import ColorPalettePanel from './ColorPalettePanel.vue'
 
-/** 表格右键菜单（自绘，双主题）：按 行/列/整表 三模块分组子菜单
+/** 表格右键菜单（自绘，双主题）：按 格式/填充/文字色/行/列/整表 分组子菜单
     （2026-10-31 对齐 Typora；交互样式复刻 TextContextMenu 的 hover 子菜单），
     只负责定位/关闭/渲染，条目与动作在 editor/table-context-menu.ts */
 const el = ref<HTMLElement | null>(null)
 const subEl = ref<HTMLElement | null>(null)
 const openGroup = ref<string | null>(null)
+const openColorKind = ref<'cellBg' | 'text' | null>(null)
 const subItems = ref<TableMenuItem[]>([])
 const subPos = ref<{ left: number; top: number }>({ left: 0, top: 0 })
 
@@ -29,6 +34,7 @@ watch(
   async (open) => {
     if (!open) return
     openGroup.value = null
+    openColorKind.value = null
     subItems.value = []
     await nextTick()
     const box = el.value
@@ -47,15 +53,19 @@ function cancelClose(): void {
 
 /** 移出组项后留缓冲，方便指针斜向移进子菜单 */
 function scheduleClose(): void {
+  if (isCustomColorPicking()) return
   cancelClose()
   closeTimer = window.setTimeout(() => {
+    if (isCustomColorPicking()) return
     openGroup.value = null
+    openColorKind.value = null
   }, 160)
 }
 
 async function openSubmenu(group: TableMenuGroup, evt: MouseEvent): Promise<void> {
   cancelClose()
   openGroup.value = group.id
+  openColorKind.value = group.colorKind ?? null
   subItems.value = group.items
   const itemEl = evt.currentTarget as HTMLElement | null
   const r = itemEl?.getBoundingClientRect()
@@ -86,6 +96,7 @@ async function openSubmenu(group: TableMenuGroup, evt: MouseEvent): Promise<void
 function closeSub(): void {
   cancelClose()
   openGroup.value = null
+  openColorKind.value = null
 }
 
 function run(action: TableMenuItem['action']): void {
@@ -94,13 +105,27 @@ function run(action: TableMenuItem['action']): void {
   runTableMenuAction(action)
 }
 
+function onSelectColor(color: string | null): void {
+  const kind = openColorKind.value
+  if (!kind) return
+  runTableMenuColor(kind, color)
+}
+
+function onCustomColorOpen(): void {
+  if (openColorKind.value) snapshotTableMenuColorTarget(openColorKind.value)
+}
+
 function onDocMousedown(e: MouseEvent): void {
-  if (!tableMenu.open) return
+  if (!tableMenu.open || isCustomColorPicking()) return
   if (!(e.target instanceof Node)) return
   // 子菜单是 Teleport 到 body 的独立浮层，不在主菜单里，一并排除——
   // 否则点子项时菜单先被关闭，click 随 v-if 移除而丢失（「点了没反应」）
   if (el.value?.contains(e.target) || subEl.value?.contains(e.target)) return
   closeTableMenu()
+}
+
+function onWinBlur(): void {
+  if (!isCustomColorPicking()) closeTableMenu()
 }
 
 function onDocKeydown(e: KeyboardEvent): void {
@@ -110,13 +135,13 @@ function onDocKeydown(e: KeyboardEvent): void {
 onMounted(() => {
   document.addEventListener('mousedown', onDocMousedown, true)
   document.addEventListener('keydown', onDocKeydown)
-  window.addEventListener('blur', closeTableMenu)
+  window.addEventListener('blur', onWinBlur)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocMousedown, true)
   document.removeEventListener('keydown', onDocKeydown)
-  window.removeEventListener('blur', closeTableMenu)
+  window.removeEventListener('blur', onWinBlur)
 })
 </script>
 
@@ -173,23 +198,33 @@ onBeforeUnmount(() => {
       v-if="tableMenu.open && openGroup"
       ref="subEl"
       class="tbl-ctx-menu tbl-ctx-sub"
+      :class="{ 'is-color': !!openColorKind }"
       :style="{ left: `${subPos.left}px`, top: `${subPos.top}px` }"
       @mouseenter="cancelClose()"
       @mouseleave="scheduleClose()"
       @contextmenu.prevent
     >
-      <template v-for="item in subItems" :key="item.action ?? 'sep'">
-        <div v-if="item.sep" class="tbl-ctx-sep" />
-        <button
-          v-else
-          class="tbl-ctx-item"
-          :class="{ danger: item.danger }"
-          :disabled="item.disabled"
-          @click="run(item.action)"
-        >
-          <span>{{ item.label }}</span>
-          <span v-if="item.accel" class="tbl-accel">{{ item.accel }}</span>
-        </button>
+      <ColorPalettePanel
+        v-if="openColorKind"
+        :kind="openColorKind"
+        :active-color="openColorKind === 'cellBg' ? tableMenu.activeCellBg : tableMenu.activeTextColor"
+        @custom-open="onCustomColorOpen"
+        @select="onSelectColor"
+      />
+      <template v-else>
+        <template v-for="item in subItems" :key="item.action ?? 'sep'">
+          <div v-if="item.sep" class="tbl-ctx-sep" />
+          <button
+            v-else
+            class="tbl-ctx-item"
+            :class="{ danger: item.danger }"
+            :disabled="item.disabled"
+            @click="run(item.action)"
+          >
+            <span>{{ item.label }}</span>
+            <span v-if="item.accel" class="tbl-accel">{{ item.accel }}</span>
+          </button>
+        </template>
       </template>
     </div>
   </Teleport>
@@ -216,6 +251,12 @@ onBeforeUnmount(() => {
 .tbl-ctx-sub {
   z-index: 121;
   min-width: 196px;
+}
+
+.tbl-ctx-sub.is-color {
+  min-width: 0;
+  padding: 2px;
+  overflow: visible;
 }
 
 .tbl-ctx-item {

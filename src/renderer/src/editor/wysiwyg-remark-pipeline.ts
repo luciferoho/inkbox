@@ -14,6 +14,7 @@ import remarkFootnotes from 'remark-footnotes'
 import remarkFrontmatter from 'remark-frontmatter'
 import { guardMathText } from '@/editor/wysiwyg-math'
 import { splitInlineMarks, tocBlock, mergeHtmlSpans, htmlTableBlock } from '@/editor/wysiwyg-extensions'
+import { extractTableCellBg } from '@/editor/wysiwyg-table-style'
 
 interface MdastNode {
   type?: string
@@ -125,7 +126,9 @@ export const wysiwygRemarkPlugins: { plugin: any; options: any }[] = [
   { plugin: remarkFrontmatter, options: 'yaml' },
   // 独占一段的 [TOC] → toc 块节点（tocView 实时渲染可点击目录）
   { plugin: tocBlock, options: {} },
-  // 行内 HTML 白名单：<u>/<mark>/<kbd> 等配对标签 → htmlSpan mark
+  // 表格单元格填充注释 `<!-- bg:#xxxxxx -->` → tableCell.bg（即显单元格 schema 读取）
+  { plugin: extractTableCellBg, options: {} },
+  // 行内 HTML 白名单：<u>/<mark>/<kbd> 等配对标签 → htmlSpan mark；`<span style="color:...">` → textColor mark
   { plugin: mergeHtmlSpans, options: {} },
   // 块级 HTML 表格白名单：完整 <table>…</table> 块 → htmlTable 节点（Typora
   // 语义：默认渲染，光标进入才显示源码；序列化原样回写）

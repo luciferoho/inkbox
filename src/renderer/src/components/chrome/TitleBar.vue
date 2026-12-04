@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useUiStore } from '@/stores/ui'
 import { useDocumentsStore } from '@/stores/documents'
+import TopMenuBar from './TopMenuBar.vue'
 
 const ui = useUiStore()
 const docs = useDocumentsStore()
@@ -26,6 +27,7 @@ const api = window.api
         />
       </svg>
       <span class="wordmark">{{ $t('titlebar.brand') }}</span>
+      <TopMenuBar />
       <!-- 有可用更新（非强制、未跳过）：轻提示入口,点击打开更新弹窗 -->
       <button
         v-if="updateBadgeVisible"

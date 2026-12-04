@@ -1,5 +1,5 @@
 /* ============================================================
-   即显模式（Milkdown/ProseMirror）· 「墨匣纸面」主题
+   即显模式（Milkdown/ProseMirror）· 内置主题
    与 preview.css 同一套排版语言，作用于 .luci-prose 内容区
    ============================================================ */
 
@@ -31,6 +31,11 @@
 .wysiwyg-host .luci-prose ::selection {
   background: var(--selection);
 }
+.wysiwyg-host .luci-prose [data-text-color]::selection,
+.wysiwyg-host .luci-prose [data-text-color] *::selection {
+  color: var(--luci-fg);
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
 
 .wysiwyg-host .luci-prose p {
   margin: 0.85em 0;
@@ -55,7 +60,7 @@
   margin: 1.6em 0 0.8em;
   padding-bottom: 0.42em;
 }
-.wysiwyg-host .luci-prose h1::after {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h1::after {
   content: '';
   position: absolute;
   left: 0;
@@ -64,7 +69,7 @@
   height: 1px;
   background: linear-gradient(90deg, var(--border) 0 58%, transparent 94%);
 }
-.wysiwyg-host .luci-prose h1::before {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h1::before {
   content: '';
   position: absolute;
   left: 0;
@@ -78,7 +83,7 @@
   font-size: 1.45em;
   margin: 1.9em 0 0.7em;
 }
-.wysiwyg-host .luci-prose h2::before {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h2::before {
   content: '';
   display: inline-block;
   width: 0.38em;
@@ -93,7 +98,7 @@
   font-size: 1.22em;
   margin: 1.65em 0 0.55em;
 }
-.wysiwyg-host .luci-prose h3::before {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h3::before {
   content: '';
   display: inline-block;
   box-sizing: border-box;
@@ -415,8 +420,10 @@ html[data-theme-css] .wysiwyg-host .luci-prose .md-code-lang-item.is-active {
   display: block;
 }
 
-/* 引用：淡青底 + 左侧青线 + 齐首行的悬挂引号（与 preview.css 同一套语言） */
-.wysiwyg-host .luci-prose blockquote:not(.md-alert) {
+/* 引用：淡青底 + 左侧青线 + 齐首行的悬挂引号（与 preview.css 同一套语言）。
+   仅内置模式：主题的引用块是自成设计的卡片（phycat 圆角卡 + ✨、esther 拉页卡），
+   内置的边距/底色/圆角若参与级联会把主题版式压变形（图标压字实测） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote:not(.md-alert) {
   position: relative;
   margin: 1.2em 0;
   padding: 0.72em 1.15em 0.72em 2.2em;
@@ -426,7 +433,7 @@ html[data-theme-css] .wysiwyg-host .luci-prose .md-code-lang-item.is-active {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   color: var(--text);
 }
-.wysiwyg-host .luci-prose blockquote::before {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote::before {
   content: '\201C';
   position: absolute;
   left: 0.62em;
@@ -444,19 +451,19 @@ html[data-theme-css] .wysiwyg-host .luci-prose .md-code-lang-item.is-active {
 .wysiwyg-host .luci-prose blockquote > :last-child:not(pre) {
   margin-bottom: 0;
 }
-.wysiwyg-host .luci-prose blockquote blockquote:not(.md-alert) {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote blockquote:not(.md-alert) {
   margin: 0.6em 0;
   padding: 0.55em 1em 0.55em 1.1em;
   border-left-width: 2px;
   border-radius: 0 8px 8px 0;
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
-.wysiwyg-host .luci-prose blockquote blockquote:not(.md-alert)::before {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote blockquote:not(.md-alert)::before {
   content: none;
 }
-/* 提示块自带标签图标与色条，不再叠加悬挂引号（特异性要高过上面的
-   .wysiwyg-host .luci-prose blockquote::before，否则引号会画在提示块上） */
-.wysiwyg-host .luci-prose blockquote.md-alert::before {
+/* 提示块自带标签图标与色条，不再叠加悬挂引号（门控后的引号规则带
+   html:not(...) 达 (0,3,2)，例外必须同样带前缀抬到 (0,4,2) 才能继续压住它） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote.md-alert::before {
   content: none;
 }
 /* 引用块内段落沿用正文段落间距（设计稿如此）；首尾块由 first/last-child 归零 */
@@ -502,7 +509,9 @@ html[data-theme-css] .wysiwyg-host .luci-prose .md-code-lang-item.is-active {
 
 /* 表格：完整框线（与 preview.css 同款：外框略深、内线发丝、四角圆角、表头淡底）。
    滚动外壳由 pm-table-view 的 nodeView 提供（与预览 md-table-wrap 同构）：
-   表格 width:max-content 超出内容列时在壳内横向滚动，不再顶破整页布局 */
+   表格 width:max-content 超出内容列时在壳内横向滚动，不再顶破整页布局。
+   框线仅内置模式生效：主题模式的表格框线交主题（内置外框选择器特异性 (0,4,3)，
+   会压过主题 th/td 的边框色造成内外线两色，newsprint/phycat 等实测） */
 .wysiwyg-host .luci-prose .luci-table-wrap {
   max-width: 100%;
   margin: 1.3em 0;
@@ -527,8 +536,8 @@ html[data-theme-css] .wysiwyg-host .luci-prose .md-code-lang-item.is-active {
   margin: 0;
 }
 
-.wysiwyg-host .luci-prose th,
-.wysiwyg-host .luci-prose td {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose th,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose td {
   border: 0;
   border-right: 1px solid color-mix(in srgb, var(--text-2) 30%, var(--bg));
   border-bottom: 1px solid color-mix(in srgb, var(--text-2) 30%, var(--bg));
@@ -541,20 +550,20 @@ html[data-theme-css] .wysiwyg-host .luci-prose .md-code-lang-item.is-active {
   /* 与主题模式一致的列下限：auto 布局会把可断行列压成一字宽 */
   min-width: 4em;
 }
-.wysiwyg-host .luci-prose table > :first-child > tr:first-child > th,
-.wysiwyg-host .luci-prose table > :first-child > tr:first-child > td {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > th,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > td {
   border-top: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-.wysiwyg-host .luci-prose tr > th:first-child,
-.wysiwyg-host .luci-prose tr > td:first-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > th:first-child,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > td:first-child {
   border-left: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-.wysiwyg-host .luci-prose table > :last-child > tr:last-child > th,
-.wysiwyg-host .luci-prose table > :last-child > tr:last-child > td {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:last-child > th,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:last-child > td {
   border-bottom-color: color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-.wysiwyg-host .luci-prose tr > th:last-child,
-.wysiwyg-host .luci-prose tr > td:last-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > th:last-child,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > td:last-child {
   border-right-color: color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
 html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > :first-child {
@@ -598,8 +607,9 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   margin: 0;
 }
 
-/* 非主题模式（无 data-theme-css）的 hr 线样式（主题模式由主题接管） */
-.wysiwyg-host .luci-prose hr {
+/* 非主题模式（无 data-theme-css）的 hr 线样式（主题模式由主题接管——主题的
+   hr/::after 与内置缺口线/菱珠同锚点，盒属性残留会叠加变形，phycat 暗色实测） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose hr {
   border: none;
   height: 1px;
   width: 100%;
@@ -619,7 +629,7 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   overflow: visible;
   cursor: default;
 }
-.wysiwyg-host .luci-prose hr::after {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose hr::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -640,6 +650,9 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
 
 .wysiwyg-host .luci-prose img {
   max-width: 100%;
+}
+/* 1px 收边 + 圆角是内置装饰，仅内置模式（主题图片自带圆角/描边时不能叠加） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose img {
   border-radius: 10px;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--border) 85%, transparent);
 }
@@ -725,14 +738,18 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   }
 }
 
-/* ---------- 任务列表：自绘方框（与预览 .task-item-checkbox 同款样式） ---------- */
+/* ---------- 任务列表：自绘方框（与预览 .task-item-checkbox 同款样式） ----------
+   列表去符（list-style:none）是 Typora 基础行为，两种模式都保留；
+   方框的描边/圆角/勾形/勾选填色是内置设计，仅内置模式生效——
+   主题模式下由管线按主题内容二选一：主题自绘（takeover）或原生还原（guard），
+   内置盒残留会与主题自绘的圆形框叠成双框（phycat 全系实测） */
 
 .wysiwyg-host li[data-item-type='task'] {
   list-style: none;
   margin-left: 0;
 }
 
-.wysiwyg-host .task-item-checkbox {
+html:not([data-theme-css]) .wysiwyg-host .task-item-checkbox {
   -webkit-appearance: none;
   appearance: none;
   box-sizing: border-box;
@@ -750,7 +767,7 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.wysiwyg-host .task-item-checkbox::after {
+html:not([data-theme-css]) .wysiwyg-host .task-item-checkbox::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -764,15 +781,20 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   opacity: 0;
   transition: opacity 0.12s ease;
 }
-.wysiwyg-host .task-item-checkbox:checked {
+html:not([data-theme-css]) .wysiwyg-host .task-item-checkbox:checked {
   background: var(--accent);
   border-color: var(--accent);
 }
-.wysiwyg-host .task-item-checkbox:checked::after {
+html:not([data-theme-css]) .wysiwyg-host .task-item-checkbox:checked::after {
   opacity: 1;
 }
 
-.wysiwyg-host li[data-item-type='task'][data-checked='true'] p {
+html:not([data-theme-css]) .wysiwyg-host input[type='checkbox'] {
+  accent-color: var(--accent);
+  margin-right: 7px;
+}
+
+html:not([data-theme-css]) .wysiwyg-host li[data-item-type='task'][data-checked='true'] p {
   color: var(--text-2);
 }
 
@@ -962,6 +984,23 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   box-decoration-break: clone;
 }
 
+/* 单元格填充颜色与行内文字颜色（与 preview.css 同规则） */
+.wysiwyg-host .luci-prose :is(th, td)[data-cell-bg] {
+  background-color: var(--luci-cell-bg) !important;
+}
+.wysiwyg-host .luci-prose :is(th, td)[data-cell-bg][data-cell-tone='light'] {
+  color: #2b2620;
+}
+.wysiwyg-host .luci-prose :is(th, td)[data-cell-bg][data-cell-tone='dark'] {
+  color: #f5f3ef;
+}
+.wysiwyg-host .luci-prose [data-text-color] {
+  color: var(--luci-fg) !important;
+}
+.wysiwyg-host .luci-prose [data-text-color] :is(strong, b, em, i, del, s, u, mark, sub, sup) {
+  color: inherit !important;
+}
+
 .wysiwyg-host .luci-prose sup,
 .wysiwyg-host .luci-prose sub {
   font-size: 0.72em;
@@ -1081,8 +1120,10 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   user-select: none;
 }
 
-/* ---------- YAML front matter / [TOC]（ROADMAP 1.7/1.6）---------- */
-.wysiwyg-host .luci-prose .fm-block {
+/* ---------- YAML front matter / [TOC]（ROADMAP 1.7/1.6）----------
+   卡片外观仅内置模式：主题模式下管线把主题的 pre.md-meta-block 规则双向映射到
+   .fm-block / .md-front-matter，内置卡不能与主题元信息卡叠两层 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .fm-block {
   margin: 1.2em 0;
   padding: 0.9em 1.2em;
   border: 1px dashed color-mix(in srgb, var(--text-2) 40%, transparent);
@@ -1096,7 +1137,7 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   outline: none;
 }
 
-.wysiwyg-host .luci-prose .luci-toc {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc {
   margin: 1.4em 0;
   padding: 0.9em 1.2em;
   border: 1px solid var(--border);
@@ -1105,7 +1146,7 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   font-size: 0.93em;
 }
 
-.wysiwyg-host .luci-prose .luci-toc-title {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc-title {
   display: block;
   margin: 0 0 0.6em;
   font-size: 0.74em;
@@ -1115,7 +1156,7 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:la
   color: var(--text-2);
 }
 /* 题头前一枚实心菱珠：与二级标题同款符号 */
-.wysiwyg-host .luci-prose .luci-toc-title::before {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc-title::before {
   content: '';
   display: inline-block;
   width: 0.42em;
@@ -1627,7 +1668,8 @@ html[data-theme-css] .link-hover-tip-btn:hover {
   inset: -6px;
 }
 
-.luci-tbl-handle:hover {
+.luci-tbl-handle:hover,
+.luci-tbl-handle.is-active {
   background: var(--accent-soft);
   border-color: var(--accent-strong);
   color: var(--accent);
@@ -1637,9 +1679,24 @@ html[data-theme-css] .link-hover-tip-btn:hover {
   cursor: grabbing;
 }
 
+.luci-tbl-handle.luci-col-handle,
+.luci-tbl-handle.luci-col-handle:active {
+  cursor: pointer;
+}
+
 .luci-tbl-handle svg {
   fill: currentColor;
   pointer-events: none;
+}
+
+.luci-tbl-handle.luci-col-handle svg {
+  fill: none;
+}
+
+body.inkbox-col-settings-dragging,
+body.inkbox-col-settings-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
 }
 
 /* 主题模式：反掉主题对 button/input 的样式（胶囊化/大内距/描边） */

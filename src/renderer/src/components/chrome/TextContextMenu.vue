@@ -3,9 +3,13 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   closeTextMenu,
   runTextMenuAction,
+  runTextMenuColor,
+  snapshotTextMenuColorTarget,
   textMenu,
   type TextMenuItem
 } from '@/editor/text-context-menu'
+import { isCustomColorPicking } from '@/editor/color-palette'
+import ColorPalettePanel from './ColorPalettePanel.vue'
 
 /** 正文右键菜单（5.8，自绘，与 ImageContextMenu/TableContextMenu 同体系）：
     剪贴板 + 段落转换 + 插入子菜单；条目/快捷键/禁用态在 editor/text-context-menu.ts。
@@ -16,6 +20,7 @@ import {
 const el = ref<HTMLElement | null>(null)
 const subEl = ref<HTMLElement | null>(null)
 const openSub = ref<string | null>(null)
+const openColorKind = ref<'text' | null>(null)
 const subItems = ref<TextMenuItem[]>([])
 const subPos = ref<{ left: number; top: number }>({ left: 0, top: 0 })
 
@@ -26,6 +31,7 @@ watch(
   () => textMenu.open,
   async (open) => {
     openSub.value = null
+    openColorKind.value = null
     subItems.value = []
     if (!open) return
     await nextTick()
@@ -50,15 +56,19 @@ function cancelClose(): void {
 
 /** 移出父项后留一小段缓冲，方便指针斜向移进子菜单 */
 function scheduleClose(): void {
+  if (isCustomColorPicking()) return
   cancelClose()
   closeTimer = window.setTimeout(() => {
+    if (isCustomColorPicking()) return
     openSub.value = null
+    openColorKind.value = null
   }, 160)
 }
 
 async function openSubmenu(item: TextMenuItem, evt: MouseEvent): Promise<void> {
   cancelClose()
   openSub.value = item.id
+  openColorKind.value = item.colorKind ?? null
   subItems.value = item.children ?? []
   const itemEl = evt.currentTarget as HTMLElement | null
   const r = itemEl?.getBoundingClientRect()
@@ -92,13 +102,18 @@ async function openSubmenu(item: TextMenuItem, evt: MouseEvent): Promise<void> {
 function closeSub(): void {
   cancelClose()
   openSub.value = null
+  openColorKind.value = null
 }
 
 function onDocMousedown(e: MouseEvent): void {
-  if (!textMenu.open) return
+  if (!textMenu.open || isCustomColorPicking()) return
   const target = e.target instanceof Node ? e.target : null
   if (target && (el.value?.contains(target) || subEl.value?.contains(target))) return
   closeTextMenu()
+}
+
+function onWinBlur(): void {
+  if (!isCustomColorPicking()) closeTextMenu()
 }
 
 function onDocKeydown(e: KeyboardEvent): void {
@@ -108,13 +123,13 @@ function onDocKeydown(e: KeyboardEvent): void {
 onMounted(() => {
   document.addEventListener('mousedown', onDocMousedown, true)
   document.addEventListener('keydown', onDocKeydown)
-  window.addEventListener('blur', closeTextMenu)
+  window.addEventListener('blur', onWinBlur)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocMousedown, true)
   document.removeEventListener('keydown', onDocKeydown)
-  window.removeEventListener('blur', closeTextMenu)
+  window.removeEventListener('blur', onWinBlur)
 })
 </script>
 
@@ -130,7 +145,7 @@ onBeforeUnmount(() => {
       <template v-for="item in textMenu.items" :key="item.id">
         <div v-if="item.label === '-'" class="ctx-sep" />
         <div
-          v-else-if="item.children"
+          v-else-if="item.children || item.colorKind"
           class="ctx-item has-sub"
           :class="{ active: openSub === item.id }"
           @mouseenter="openSubmenu(item, $event)"
@@ -159,20 +174,30 @@ onBeforeUnmount(() => {
       v-if="textMenu.open && openSub"
       ref="subEl"
       class="ctx-submenu"
+      :class="{ 'is-color': !!openColorKind }"
       :style="{ left: `${subPos.left}px`, top: `${subPos.top}px` }"
       @mouseenter="cancelClose()"
       @mouseleave="scheduleClose()"
       @contextmenu.prevent
     >
-      <button
-        v-for="child in subItems"
-        :key="child.id"
-        class="ctx-item"
-        @click="runTextMenuAction(child.id)"
-      >
-        <span>{{ child.label }}</span>
-        <span v-if="child.accel" class="ctx-accel">{{ child.accel }}</span>
-      </button>
+      <ColorPalettePanel
+        v-if="openColorKind"
+        :kind="openColorKind"
+        :active-color="textMenu.activeTextColor"
+        @custom-open="snapshotTextMenuColorTarget"
+        @select="runTextMenuColor"
+      />
+      <template v-else>
+        <button
+          v-for="child in subItems"
+          :key="child.id"
+          class="ctx-item"
+          @click="runTextMenuAction(child.id)"
+        >
+          <span>{{ child.label }}</span>
+          <span v-if="child.accel" class="ctx-accel">{{ child.accel }}</span>
+        </button>
+      </template>
     </div>
   </Teleport>
 </template>
@@ -254,6 +279,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.ctx-submenu.is-color {
+  min-width: 0;
+  padding: 2px;
+  overflow: visible;
 }
 
 .ctx-sep {
