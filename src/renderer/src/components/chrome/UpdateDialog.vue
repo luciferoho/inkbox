@@ -630,7 +630,7 @@ async function onInstall(): Promise<void> {
 }
 
 .hint {
-  margin: 6px 0 0;
+  margin: 4px 0 12px;
   font-size: 12px;
   color: var(--text-2);
 }

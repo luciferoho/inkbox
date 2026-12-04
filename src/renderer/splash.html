@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Inkbox</title>
+    <style>
+      /* 独立开屏窗：主进程在应用就绪后立刻创建并显示，先于主窗口加载；
+         主窗口 ready-to-show 后销毁本窗，视觉与其内部的 boot-splash 无缝衔接 */
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+      }
+      body {
+        background: #1d1814;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+      }
+      svg {
+        animation: bs-pulse 1.6s ease-in-out infinite;
+      }
+      .bs-name {
+        margin: 6px 0 0;
+        color: #eae2d6;
+        font-size: 17px;
+        letter-spacing: 2px;
+        font-weight: 600;
+      }
+      .bs-tip {
+        margin: 0;
+        color: #a89d8e;
+        font-size: 12px;
+        letter-spacing: 5px;
+        text-indent: 5px;
+      }
+      @keyframes bs-pulse {
+        0%,
+        100% {
+          opacity: 0.55;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1.08);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg viewBox="0 0 24 24" width="52" height="52" aria-hidden="true">
+      <path
+        d="M12 2c.6 4.8 2.4 7 7.2 7.6-4.8.9-6.6 3.1-7.2 8-.6-4.9-2.4-7.1-7.2-8C9.6 9 11.4 6.8 12 2z"
+        fill="#e6a054"
+      />
+    </svg>
+    <p class="bs-name">墨匣 Inkbox</p>
+    <p class="bs-tip">落笔即章</p>
+  </body>
+</html>

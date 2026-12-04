@@ -37,12 +37,15 @@ export default defineConfig({
     server: {
       watch: { usePolling: true, interval: 300 }
     },
-    // 双入口：主窗口（编辑器 index.html）与独立设置窗口（settings.html）
+    // 多入口：主窗口（编辑器 index.html）、独立设置窗口（settings.html）、
+    // 启动开屏窗（splash.html——主进程在 app ready 后立刻创建显示，
+    // 抢在主窗口加载前给出视觉反馈）
     build: {
       rollupOptions: {
         input: {
           main: resolve(__dirname, 'src/renderer/index.html'),
-          settings: resolve(__dirname, 'src/renderer/settings.html')
+          settings: resolve(__dirname, 'src/renderer/settings.html'),
+          splash: resolve(__dirname, 'src/renderer/splash.html')
         }
       }
     },

@@ -24,6 +24,41 @@ export function consumeInitialDoc(wcId: number): InitialDoc {
   return pending ?? { windowKey: 'w1', doc: null, crashed: isSessionCrashed() }
 }
 
+/* ---------- 启动开屏窗：先于主窗口创建显示，主窗口就绪后销毁 ----------
+   冷启动时主窗口要等渲染层整包加载，之前屏幕上什么都没有（感知启动慢）。
+   这里用同一视觉的极简静态页抢先出窗：app ready 后立刻创建显示，
+   主窗口 ready-to-show 时销毁，与主窗口内部的 boot-splash 无缝衔接 */
+let splashWin: BrowserWindow | null = null
+
+export function createSplashWindow(): void {
+  if (splashWin && !splashWin.isDestroyed()) return
+  const wa = screen.getPrimaryDisplay().workArea
+  splashWin = new BrowserWindow({
+    width: Math.min(1280, Math.max(968, wa.width - 40)),
+    height: Math.min(840, Math.max(620, wa.height - 40)),
+    frame: false,
+    show: true,
+    backgroundColor: '#1d1814',
+    // 静态页：无 preload、不进任务栏（避免一闪而过的任务栏项）
+    skipTaskbar: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false
+  })
+  splashWin.on('system-context-menu', (e) => e.preventDefault())
+  if (process.env.ELECTRON_RENDERER_URL) {
+    // 环境变量自带尾斜杠（…5173/），拼接时去掉避免双斜杠
+    void splashWin.loadURL(process.env.ELECTRON_RENDERER_URL.replace(/\/+$/, '') + '/splash.html')
+  } else {
+    void splashWin.loadFile(join(__dirname, '../renderer/splash.html'))
+  }
+}
+
+function closeSplashWindow(): void {
+  if (splashWin && !splashWin.isDestroyed()) splashWin.destroy()
+  splashWin = null
+}
+
 export function createAppWindow(doc?: DetachDoc): BrowserWindow {
   const windowKey = `w${nextWindowSeq++}`
   const wa = screen.getPrimaryDisplay().workArea
@@ -140,6 +175,8 @@ export function createAppWindow(doc?: DetachDoc): BrowserWindow {
     // 避免放大态下 CSS 视口小于布局最小宽度导致右侧截断
     win.webContents.setZoomFactor(1)
     win.show()
+    // 主窗口可见即完成开屏使命：页内同视觉的 boot-splash 仍覆盖会话恢复过程
+    closeSplashWindow()
   })
 
   // 自绘标题栏需要同步最大化/置顶状态（加载完成后重发一次，避免早于渲染层订阅而丢失）
