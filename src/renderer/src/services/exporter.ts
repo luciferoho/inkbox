@@ -192,6 +192,9 @@ const EXPORT_TOKENS_LIGHT = `
   --inline-code-bg: #e6eeed;
   --inline-code-fg: #22606e;
   --inline-code-border: transparent;
+  /* 任务复选框的勾色：preview.css 自绘勾用 var(--check-fg)，导出页缺失该变量时
+     边框色无效、勾不可见，勾选态退化成纯色块（导出实测） */
+  --check-fg: #ffffff;
   --export-shadow: 0 1px 3px rgba(64, 48, 38, 0.05), 0 16px 44px rgba(64, 48, 38, 0.06);
   --radius-m: 10px;
   --font-ui: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
@@ -222,6 +225,8 @@ const EXPORT_TOKENS_DARK = `
   --inline-code-bg: #243033;
   --inline-code-fg: #9fd6df;
   --inline-code-border: transparent;
+  /* 勾色同亮色块：暗色 checked 背景是亮 accent，勾用深色（与 base.css 暗色一致） */
+  --check-fg: #0f1c1e;
   --export-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 16px 44px rgba(0, 0, 0, 0.42);
   --radius-m: 10px;
   --font-ui: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
@@ -448,6 +453,16 @@ body { background: var(--bg); padding: 40px 20px 64px; }
 }
 .md-preview pre::-webkit-scrollbar-corner,
 .md-preview .md-table-wrap::-webkit-scrollbar-corner { background: transparent; }
+/* 整页滚动条（导出对话框 iframe 预览里会露出一条默认亮色白条，暗色页面上很刺眼）：
+   跟随主题令牌着色。导出产物（PNG/PDF）按整页截图/打印，不受影响 */
+html { scrollbar-width: thin; scrollbar-color: ${theme === 'dark' ? '#5c564e' : '#c9c2b8'} ${theme === 'dark' ? '#131a1c' : '#faf5ee'}; }
+html::-webkit-scrollbar { width: 10px; height: 10px; }
+html::-webkit-scrollbar-track { background: ${theme === 'dark' ? '#131a1c' : '#faf5ee'}; }
+html::-webkit-scrollbar-thumb {
+  background: ${theme === 'dark' ? '#5c564e' : '#c9c2b8'};
+  border-radius: 5px;
+}
+html::-webkit-scrollbar-corner { background: ${theme === 'dark' ? '#131a1c' : '#faf5ee'}; }
 `
 
   /* 关键：容器必须带 .md-preview，preview.css 的全部排版规则以它为前缀。
