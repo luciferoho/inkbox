@@ -536,6 +536,57 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote.md-alert::before
   margin: 0;
 }
 
+/* 合并单元格表：milkdown 内置 .ProseMirror table 是 table-layout:fixed，配合
+   项目的 width:max-content，两格并一格后的长文本（17 字）会把列首选宽撑到
+   400px+、整表超宽横向滚动。合并表退回常规布局——吃满内容列宽、列按内容
+   比例分配、文本正常换行，绝不撑破内容列（width:auto 仍会按内容最宽溢出，
+   必须 width:100% 钳住）。
+   注意标记落在外壳上：表格由 pm-table-view 的 nodeView 接管，node decoration
+   的 attrs 应用在 nodeView.dom（.luci-table-wrap）而不是内层 <table>。
+   data-has-merge 由 createTableMergeMarkerPlugin（wysiwyg-table-merge.ts）标记 */
+.wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] > table {
+  width: 100%;
+  max-width: 100%;
+  table-layout: auto;
+}
+
+/* 合并表的外框与圆角交给外壳（矩形完整）：表格子元素的 :last-child 判定在
+   rowspan/colspan 下会错位——右下圆角跑到倒数第二列、右侧/底部边框在覆盖
+   区域断开（实测）。外壳画整框 + 圆角 + overflow hidden 裁边，内部单元格只
+   保留右/底发丝内线（上面已把外缘加粗/圆角规则对合并表门控排除） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] {
+  border: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
+  border-radius: 8px;
+  overflow: hidden;
+}
+/* 主题模式：主题的框线同样按矩形假设画在单元格上，合并表覆盖区域无边可用
+   （用户反馈 phycat 边框缺失）→ 外壳补一圈兜底。
+   颜色不能用 --border（应用框架发丝线，如 phycat 的 #1f2233 与深底几乎同色、
+   看不出边框）：用正文色的低透明度，贴近主题表格线的观感（phycat 实测其表格
+   线是 5% 白，正文色 8% 混合与之接近；浅色主题同样自适应） */
+html[data-theme-css] .wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] {
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  overflow: hidden;
+}
+
+/* 主题模式补回行末格的右边框：Typora 主题普遍给「每行最后一格」去掉 border-right
+   （右缘线交给外框画）。合并表某行的最后一格若不在表格最右列（右侧列被合并格
+   覆盖），那条被去掉的右线就成了合并格的左侧边框缺口——用户实测红框位置
+   （适合场景列的跨行格，左邻是最后一行末格 ⭐⭐⭐，br=0）。补回后合并格
+   左侧完整；真正的表格右缘多出 1px 内线，与外壳外框颜色一致可接受 */
+html[data-theme-css] .wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] tr > td:last-child,
+html[data-theme-css] .wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] tr > th:last-child {
+  border-right: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* 跨行合并格内容垂直居中：合并格跨两行、内容却顶部对齐时，覆盖行只剩一块
+   空白，看起来像"缺了一格"（用户实测反馈）。居中后内容落在跨行高度中部，
+   视觉上是一个完整的大格。rowspan 属性由 prosemirror-tables 写到 td/th 上 */
+.wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] td[rowspan]:not([rowspan='1']),
+.wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] th[rowspan]:not([rowspan='1']) {
+  vertical-align: middle;
+}
+
 html:not([data-theme-css]) .wysiwyg-host .luci-prose th,
 html:not([data-theme-css]) .wysiwyg-host .luci-prose td {
   border: 0;
@@ -550,32 +601,32 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose td {
   /* 与主题模式一致的列下限：auto 布局会把可断行列压成一字宽 */
   min-width: 4em;
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > th,
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > td {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > th,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > td {
   border-top: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > th:first-child,
-html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > td:first-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) tr > th:first-child,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) tr > td:first-child {
   border-left: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:last-child > th,
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:last-child > td {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > th,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > td {
   border-bottom-color: color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > th:last-child,
-html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > td:last-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) tr > th:last-child,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) tr > td:last-child {
   border-right-color: color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > :first-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > :first-child {
   border-top-left-radius: 8px;
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > :last-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > :last-child {
   border-top-right-radius: 8px;
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:last-child > :first-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > :first-child {
   border-bottom-left-radius: 8px;
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:last-child > :last-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > :last-child {
   border-bottom-right-radius: 8px;
 }
 

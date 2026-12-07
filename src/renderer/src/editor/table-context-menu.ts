@@ -18,11 +18,13 @@ import {
   detectTable,
   gfmTable,
   splitCells,
+  tableHasSpanMarkers,
   tableSelectionSpan,
   type TableInfo,
   type TableOp,
   type TableSpan
 } from './table-utils'
+import { pmMergeCapabilities } from './wysiwyg-table-merge'
 import { cmdBold, cmdInlineCode, cmdItalic, cmdLink, cmdStrike } from './cm-commands'
 import { tryPmSmartPaste } from './paste-smart'
 import { pmClipboardData } from './table-cell-copy'
@@ -90,6 +92,8 @@ export type TableMenuAction =
   | 'format-table'
   | 'to-text'
   | 'auto-width'
+  | 'merge-cells'
+  | 'split-cell'
   | 'table-delete'
 
 export const tableMenu = reactive({
@@ -115,6 +119,11 @@ export const tableMenu = reactive({
   /** 当前单元格的填充色与文字色（供色板高亮活动色） */
   activeCellBg: null as string | null,
   activeTextColor: null as string | null,
+  /** 单元格合并能力（即显）：框选矩形可合并 / 落点格可拆分 */
+  canMerge: false,
+  canSplit: false,
+  /** 该表已含合并格：列结构类操作（移列/删列/排序/对齐/序号列）置灰 */
+  hasMerged: false,
   /** 预览（只读）面板：仅复制与列宽重置可用 */
   readOnly: false,
   /** 弹菜单时的面板类型（「格式化表格源码」只在 cm 提供） */
@@ -125,13 +134,18 @@ type Target =
   | { kind: 'cm'; view: CmView; info: TableInfo; span: TableSpan | null }
   /** tablePos：右键落点所在表格的文档位置。表格动作以它为准，不依赖当前选区——
    *  落点在单元格边框/滚动壳上时 posAtCoords 可能给不出位置，选区会停留在上一次
-   *  的表格里，导致「复制 A 却复制成 B」 */
-  | { kind: 'pm'; view: PmView; tablePos?: number }
+   *  的表格里，导致「复制 A 却复制成 B」。cellPos：右键落点格子（td）的文档位置，
+   *  供拆分等按格动作精确命中（空白区域 posAtCoords 可能解析到邻格） */
+  | { kind: 'pm'; view: PmView; tablePos?: number; cellPos?: number }
   | { kind: 'preview'; table: HTMLTableElement }
 let target: Target | null = null
 
 /** 即显侧执行器（WysiwygEditor 挂载时注册）：菜单动作 → Milkdown gfm 命令 */
-export type PmTableExecutor = (action: TableMenuAction, tablePos?: number) => boolean
+export type PmTableExecutor = (
+  action: TableMenuAction,
+  tablePos?: number,
+  cellPos?: number
+) => boolean
 let pmExecutor: PmTableExecutor | null = null
 export function registerPmTableExecutor(fn: PmTableExecutor | null): void {
   pmExecutor = fn
@@ -152,6 +166,11 @@ export interface OpenTableMenuOpts {
   canCut?: boolean
   activeCellBg?: string | null
   activeTextColor?: string | null
+  /** 单元格合并能力（仅即显提供） */
+  canMerge?: boolean
+  canSplit?: boolean
+  /** 表已含合并格（列结构操作置灰） */
+  hasMerged?: boolean
 }
 
 /** 即显多选的单元格矩形（行列 0 基，bottom/right 不含）；非 CellSelection 返回 null */
@@ -186,6 +205,9 @@ export function openTableMenu(
   tableMenu.canCut = opts.canCut ?? false
   tableMenu.activeCellBg = opts.activeCellBg ?? null
   tableMenu.activeTextColor = opts.activeTextColor ?? null
+  tableMenu.canMerge = opts.canMerge ?? false
+  tableMenu.canSplit = opts.canSplit ?? false
+  tableMenu.hasMerged = opts.hasMerged ?? false
   tableMenu.readOnly = tgt.kind === 'preview'
   tableMenu.targetKind = tgt.kind
   savedCellPositions = null
@@ -249,7 +271,7 @@ export interface TableMenuItem {
 }
 
 export interface TableMenuGroup {
-  id: 'format' | 'cellBg' | 'textColor' | 'row' | 'col' | 'table'
+  id: 'format' | 'cellBg' | 'textColor' | 'cell' | 'row' | 'col' | 'table'
   label: string
   colorKind?: 'cellBg' | 'text'
   items: TableMenuItem[]
@@ -291,6 +313,8 @@ export function tableMenuTail(targetKind: Target['kind']): TableMenuItem[] {
 export function tableMenuGroups(): TableMenuGroup[] {
   const ro = tableMenu.readOnly
   const { rowBatch, colBatch } = tableMenu
+  // 含合并格的表禁用一切按「矩形网格」假设的列结构操作（行操作不受影响）
+  const noColOps = ro || tableMenu.hasMerged
   const rowGroup: TableMenuGroup = {
     id: 'row',
     label: t('table.groupRow'),
@@ -308,23 +332,23 @@ export function tableMenuGroups(): TableMenuGroup[] {
     id: 'col',
     label: t('table.groupCol'),
     items: [
-      { action: 'col-left', label: t('table.addColLeft'), disabled: ro },
-      { action: 'col-right', label: t('table.addColRight'), disabled: ro },
-      { action: 'col-move-left', label: t('table.moveColLeft'), disabled: ro || !tableMenu.canMoveLeft, accel: 'Alt+←' },
-      { action: 'col-move-right', label: t('table.moveColRight'), disabled: ro || !tableMenu.canMoveRight, accel: 'Alt+→' },
+      { action: 'col-left', label: t('table.addColLeft'), disabled: noColOps },
+      { action: 'col-right', label: t('table.addColRight'), disabled: noColOps },
+      { action: 'col-move-left', label: t('table.moveColLeft'), disabled: noColOps || !tableMenu.canMoveLeft, accel: 'Alt+←' },
+      { action: 'col-move-right', label: t('table.moveColRight'), disabled: noColOps || !tableMenu.canMoveRight, accel: 'Alt+→' },
       {
         action: 'col-delete',
         label: colBatch > 0 ? t('table.deleteCols', { n: colBatch }) : t('table.deleteCol'),
-        disabled: ro || !tableMenu.canCol
+        disabled: noColOps || !tableMenu.canCol
       },
-      { action: 'col-sort-asc', label: t('table.sortAsc'), disabled: ro },
-      { action: 'col-sort-desc', label: t('table.sortDesc'), disabled: ro },
-      { action: 'col-renumber', label: t('table.renumberCol'), disabled: ro },
+      { action: 'col-sort-asc', label: t('table.sortAsc'), disabled: noColOps },
+      { action: 'col-sort-desc', label: t('table.sortDesc'), disabled: noColOps },
+      { action: 'col-renumber', label: t('table.renumberCol'), disabled: noColOps },
       { sep: true, label: '-' },
-      { action: 'align-left', label: t('table.alignLeft'), disabled: ro },
-      { action: 'align-center', label: t('table.alignCenter'), disabled: ro },
-      { action: 'align-right', label: t('table.alignRight'), disabled: ro },
-      { action: 'align-none', label: t('table.alignNone'), disabled: ro }
+      { action: 'align-left', label: t('table.alignLeft'), disabled: noColOps },
+      { action: 'align-center', label: t('table.alignCenter'), disabled: noColOps },
+      { action: 'align-right', label: t('table.alignRight'), disabled: noColOps },
+      { action: 'align-none', label: t('table.alignNone'), disabled: noColOps }
     ]
   }
   const tableGroup: TableMenuGroup = {
@@ -335,7 +359,7 @@ export function tableMenuGroups(): TableMenuGroup[] {
       { action: 'copy-tsv', label: t('table.copyTsv') },
       { action: 'to-text', label: t('table.toText'), disabled: ro },
       { action: 'auto-width', label: t('table.autoWidth') },
-      { action: 'col-add-serial', label: t('table.insertSerialCol'), disabled: ro },
+      { action: 'col-add-serial', label: t('table.insertSerialCol'), disabled: noColOps },
       { sep: true, label: '-' },
       { action: 'table-delete', label: t('table.deleteTable'), disabled: ro, danger: true }
     ]
@@ -361,7 +385,28 @@ export function tableMenuGroups(): TableMenuGroup[] {
     colorKind: 'text',
     items: []
   }
-  return [formatGroup(false), cellBgGroup, textColorGroup, rowGroup, colGroup, tableGroup]
+  // 「单元格」组（合并/拆分）只对即显目标提供：源码模式看不到格子（标记是纯文本），
+  // 预览只读
+  const cellGroup: TableMenuGroup | null =
+    tableMenu.targetKind === 'pm'
+      ? {
+          id: 'cell',
+          label: t('table.groupCell'),
+          items: [
+            { action: 'merge-cells', label: t('table.mergeCells'), disabled: !tableMenu.canMerge },
+            { action: 'split-cell', label: t('table.splitCell'), disabled: !tableMenu.canSplit }
+          ]
+        }
+      : null
+  return [
+    formatGroup(false),
+    cellBgGroup,
+    textColorGroup,
+    ...(cellGroup ? [cellGroup] : []),
+    rowGroup,
+    colGroup,
+    tableGroup
+  ]
 }
 
 /* ---------- 源码（CodeMirror）侧执行 ---------- */
@@ -476,7 +521,9 @@ function runCmTableAction(
                           ? { kind: 'col-renumber' }
                           : action === 'col-add-serial'
                             ? { kind: 'col-add-serial' }
-                            : { kind: action }
+                            // merge-cells/split-cell 只在即显组出现，永远到不了 CM；
+                            // 类型层收口（TableMenuAction ⊃ TableOp）
+                            : ({ kind: action } as TableOp)
   const edit = applyTableOp(lines, info, batchOp ?? singleOp)
   if (!edit) return
   if (action === 'format-table' && edit.lines.join('\n') === before) return // 已对齐：不动光标也不标脏
@@ -619,7 +666,7 @@ export function runTableMenuAction(action: TableMenuAction): void {
     return
   }
   if (tgt.kind === 'pm') {
-    pmExecutor?.(action, tgt.tablePos)
+    pmExecutor?.(action, tgt.tablePos, tgt.cellPos)
     tgt.view.focus() // 菜单点击会抢焦点：操作后交还编辑器，Ctrl+Z 才能直接生效
     return
   }
@@ -709,6 +756,34 @@ function onContext(e: MouseEvent): void {
     const colCount = tNode && tNode.childCount > 0 ? tNode.child(0).childCount : 0
     const rowCount = tNode ? tNode.childCount : 0
     const span = pmTableSpan(view.state)
+    // 单元格合并能力（框选可合并/落点格可拆分/该表已含合并格）
+    const mergeCaps = pmMergeCapabilities(view.state)
+    // DOM 兜底：右键落点格自带 rowspan/colspan 时必然可拆分——选区/光标计算在
+    // 点击被浮层拦截、光标停在邻格等边缘情形会漏判，DOM 属性是直接证据
+    const clickTd = el.closest('td, th')
+    const domCanSplit =
+      clickTd instanceof HTMLTableCellElement && (clickTd.colSpan > 1 || clickTd.rowSpan > 1)
+    // 右键落在合并格上时，把光标钉进该格并记下格子位置：空白区域（无文字）的
+    // posAtCoords 可能解析到别的格子，光标漂移会让「拆分单元格」不命中当前格
+    let clickCellPos: number | null = null
+    if (domCanSplit && clickTd instanceof HTMLTableCellElement) {
+      try {
+        const $cell = view.state.doc.resolve(view.posAtDOM(clickTd, 0))
+        for (let dd = $cell.depth; dd > 0; dd--) {
+          const role = $cell.node(dd).type.spec.tableRole
+          if (role === 'cell' || role === 'header_cell') {
+            clickCellPos = $cell.before(dd)
+            break
+          }
+        }
+        if (clickCellPos != null) {
+          const $inside = view.state.doc.resolve(clickCellPos + 1)
+          view.dispatch(view.state.tr.setSelection(TextSelection.near($inside)))
+        }
+      } catch {
+        /* 落点不可解析：保持原选区 */
+      }
+    }
     // 选区含表头时只删数据行；表头不可删、schema 要求至少留一行数据
     const dataRows = span ? span.bottom - Math.max(span.top, 1) : 0
     const rowBatch = span && span.bottom - span.top > 1 ? dataRows : 0
@@ -718,7 +793,7 @@ function onContext(e: MouseEvent): void {
       e.clientY,
       {
         canRow: rowBatch > 0 ? dataRows < rowCount - 1 : (meta?.canDeleteRow ?? false),
-        canCol: colBatch > 0 ? colBatch < colCount : (meta?.canDeleteCol ?? false),
+        canCol: mergeCaps.hasMerged ? false : colBatch > 0 ? colBatch < colCount : (meta?.canDeleteCol ?? false),
         rowBatch,
         colBatch,
         canAbove: (meta?.row ?? 0) >= 1,
@@ -726,15 +801,18 @@ function onContext(e: MouseEvent): void {
         canCopy: !view.state.selection.empty,
         canCut: !view.state.selection.empty,
         // 第一列禁左移、最后一列禁右移（与删列的边界一致）
-        canMoveLeft: !!meta && meta.col > 0,
-        canMoveRight: !!meta && colCount > 0 && meta.col < colCount - 1,
+        canMoveLeft: !mergeCaps.hasMerged && !!meta && meta.col > 0,
+        canMoveRight: !mergeCaps.hasMerged && !!meta && colCount > 0 && meta.col < colCount - 1,
         // 行移动边界：表头(0)/首个数据行(1)禁上移；末行禁下移（row0 是表头行）
         canMoveRowUp: !!meta && meta.row >= 2,
         canMoveRowDown: !!meta && meta.row >= 1 && meta.row < rowCount - 1,
         activeCellBg: pmCurrentCellBg(view.state),
-        activeTextColor: pmCurrentTextColor(view.state)
+        activeTextColor: pmCurrentTextColor(view.state),
+        canMerge: mergeCaps.canMerge,
+        canSplit: mergeCaps.canSplit || domCanSplit,
+        hasMerged: mergeCaps.hasMerged
       },
-      { kind: 'pm', view, tablePos: meta?.pos }
+      { kind: 'pm', view, tablePos: meta?.pos, cellPos: clickCellPos ?? undefined }
     )
     return
   }
@@ -806,24 +884,31 @@ function onContext(e: MouseEvent): void {
     const dataRows = span ? Math.max(0, span.rowTo - Math.max(span.rowFrom, 2) + 1) : 0
     const rowBatch = span && span.rowTo > span.rowFrom ? dataRows : 0
     const colBatch = span && span.colTo > span.colFrom ? span.colTo - span.colFrom + 1 : 0
+    // 源码侧含合并标记的表：列结构操作会挪错覆盖占位格，与即显侧同样置灰
+    const cmHasMerged = tableHasSpanMarkers(
+      (n) => view.state.doc.line(n).text,
+      info.startLine,
+      info.endLine
+    )
     openTableMenu(
       e.clientX,
       e.clientY,
       {
         canRow: rowBatch > 0 ? dataRows < info.bodyCount : info.cursorLine > info.startLine + 1,
-        canCol: colBatch > 0 ? colBatch < info.colCount : info.colCount > 1,
+        canCol: cmHasMerged ? false : colBatch > 0 ? colBatch < info.colCount : info.colCount > 1,
         rowBatch,
         colBatch,
         canAbove: info.cursorLine > info.startLine + 1,
         canCopy: !main.empty,
         canCut: !main.empty,
-        canMoveLeft: info.colIndex > 0,
-        canMoveRight: info.colIndex < info.colCount - 1,
+        canMoveLeft: !cmHasMerged && info.colIndex > 0,
+        canMoveRight: !cmHasMerged && info.colIndex < info.colCount - 1,
         // 行移动边界：表头(0)/分隔行(1)/首个数据行(2)禁上移；末行禁下移
         canMoveRowUp: blockIdx >= 3,
         canMoveRowDown: blockIdx >= 2 && info.cursorLine < info.endLine,
         activeCellBg: blockIdx === 1 ? null : extractCellBg(splitCells(line.text)[info.colIndex] ?? '').bg,
-        activeTextColor: cmCurrentTextColor(view)
+        activeTextColor: cmCurrentTextColor(view),
+        hasMerged: cmHasMerged
       },
       { kind: 'cm', view, info, span }
     )

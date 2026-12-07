@@ -15,6 +15,7 @@ import remarkFrontmatter from 'remark-frontmatter'
 import { guardMathText } from '@/editor/wysiwyg-math'
 import { splitInlineMarks, tocBlock, mergeHtmlSpans, htmlTableBlock } from '@/editor/wysiwyg-extensions'
 import { extractTableCellBg } from '@/editor/wysiwyg-table-style'
+import { extractTableCellSpans } from '@/editor/wysiwyg-table-merge'
 
 interface MdastNode {
   type?: string
@@ -128,6 +129,9 @@ export const wysiwygRemarkPlugins: { plugin: any; options: any }[] = [
   { plugin: tocBlock, options: {} },
   // 表格单元格填充注释 `<!-- bg:#xxxxxx -->` → tableCell.bg（即显单元格 schema 读取）
   { plugin: extractTableCellBg, options: {} },
+  // 表格合并标记 `<!-- span:CxR -->` → tableCell colspan/rowspan + 覆盖位标记
+  // （即显表格 schema 读取；覆盖占位格由行 schema 过滤）
+  { plugin: extractTableCellSpans, options: {} },
   // 行内 HTML 白名单：<u>/<mark>/<kbd> 等配对标签 → htmlSpan mark；`<span style="color:...">` → textColor mark
   { plugin: mergeHtmlSpans, options: {} },
   // 块级 HTML 表格白名单：完整 <table>…</table> 块 → htmlTable 节点（Typora

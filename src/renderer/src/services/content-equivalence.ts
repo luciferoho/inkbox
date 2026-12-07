@@ -43,6 +43,11 @@ interface MdastNode {
   tag?: unknown
   color?: unknown
   bg?: unknown
+  /** 表格合并标记解析产物（wysiwyg-table-merge 的 extractTableCellSpans 写入） */
+  colspan?: unknown
+  rowspan?: unknown
+  covered?: unknown
+  gridCol?: unknown
   children?: MdastNode[]
 }
 
@@ -171,6 +176,10 @@ function normalizeNode(n: MdastNode): unknown {
       break
     case 'tableCell':
       if (n.bg) base.bg = normalizeColorKey(String(n.bg))
+      // 合并属性：标记注释已被共享管线剥离，两侧按解析出的数值比较
+      // （covered 占位格已在管线里被丢弃，不会进入这里）
+      if (Number(n.colspan) > 1) base.colspan = Number(n.colspan)
+      if (Number(n.rowspan) > 1) base.rowspan = Number(n.rowspan)
       break
     case 'textColor':
       base.color = normalizeColorKey(String(n.color ?? ''))

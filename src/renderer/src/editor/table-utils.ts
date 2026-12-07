@@ -1,4 +1,5 @@
 import { applyCellBgToRaw, stripCellInlineMarkup } from './color-palette'
+import { CELL_SPAN_ANYWHERE_RE } from './table-span'
 import {
   defaultSerialHeader,
   detectSourceSerialColumns,
@@ -193,6 +194,11 @@ export function applyTableOp(
   info: TableInfo,
   op: TableOp
 ): TableEdit | null {
+  // 含合并标记的表只允许非结构操作（cell-bg/to-text 类）：结构变换的行列下标
+  // 模型不认识覆盖占位格，会静默挪错位置。标记所在表的结构操作一律拒绝。
+  if (op.kind !== 'cell-bg' && op.kind !== 'table-delete') {
+    if (lines.some((l) => CELL_SPAN_ANYWHERE_RE.test(l))) return null
+  }
   const idx = info.cursorLine - info.startLine // 块内 0 基行；1 = 分隔行
   const colCount = info.colCount
   const emptyRow = (): string => joinCells(new Array(colCount).fill(''))
@@ -408,6 +414,18 @@ export function applyTableOp(
     case 'table-delete':
       return { lines: [], cursorLine: 0, cursorCol: 0 }
   }
+}
+
+/** 表格块是否含合并标记（结构操作在含合并表上禁用） */
+export function tableHasSpanMarkers(
+  lineAt: (n: number) => string,
+  startLine: number,
+  endLine: number
+): boolean {
+  for (let n = startLine; n <= endLine; n++) {
+    if (CELL_SPAN_ANYWHERE_RE.test(lineAt(n))) return true
+  }
+  return false
 }
 
 /** 分隔行单元格归一：至少 3 个连字符并保留对齐标记（`:---` / `:---:` / `---:`）。

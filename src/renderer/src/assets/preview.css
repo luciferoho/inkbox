@@ -443,6 +443,15 @@ html:not([data-theme-css]) .md-preview li.task-list-item:has(input:checked) > p 
   font-size: 0.93em;
   line-height: 1.6;
 }
+
+/* 合并单元格表：width:max-content 会被合并后的长文本撑爆（与即显同款问题），
+   退回常规布局——吃满内容列宽、列按内容比例分配、文本正常换行，不溢出。
+   data-has-merge 由 markdown.ts 的 luci_resolve_cell_span 在渲染时标记 */
+.md-preview table[data-has-merge] {
+  width: 100%;
+  max-width: 100%;
+  table-layout: auto;
+}
 .md-preview th,
 .md-preview td {
   padding: 0.58em 0.95em;
@@ -461,33 +470,64 @@ html:not([data-theme-css]) .md-preview td {
   border-right: 1px solid color-mix(in srgb, var(--text-2) 30%, var(--bg));
   border-bottom: 1px solid color-mix(in srgb, var(--text-2) 30%, var(--bg));
 }
-html:not([data-theme-css]) .md-preview table > :first-child > tr:first-child > th,
-html:not([data-theme-css]) .md-preview table > :first-child > tr:first-child > td {
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > th,
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > td {
   border-top: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .md-preview tr > th:first-child,
-html:not([data-theme-css]) .md-preview tr > td:first-child {
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) tr > th:first-child,
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) tr > td:first-child {
   border-left: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > th,
-html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > td {
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > th,
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > td {
   border-bottom-color: color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .md-preview tr > th:last-child,
-html:not([data-theme-css]) .md-preview tr > td:last-child {
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) tr > th:last-child,
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) tr > td:last-child {
   border-right-color: color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .md-preview table > :first-child > tr:first-child > :first-child {
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > :first-child {
   border-top-left-radius: 8px;
 }
-html:not([data-theme-css]) .md-preview table > :first-child > tr:first-child > :last-child {
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > :last-child {
   border-top-right-radius: 8px;
 }
-html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > :first-child {
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > :first-child {
   border-bottom-left-radius: 8px;
 }
-html:not([data-theme-css]) .md-preview table > :last-child > tr:last-child > :last-child {
+html:not([data-theme-css]) .md-preview .md-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > :last-child {
   border-bottom-right-radius: 8px;
+}
+
+/* 合并表的外框与圆角交给外壳（矩形完整）：表格子元素的 :last-child 判定在
+   rowspan/colspan 下会错位——右下圆角跑到倒数第二列、右侧/底部边框在覆盖
+   区域断开。外壳画整框 + 圆角 + overflow hidden 裁边，内部单元格只保留
+   右/底发丝内线（上面外缘规则已对合并表门控排除） */
+html:not([data-theme-css]) .md-preview .md-table-wrap[data-has-merge] {
+  border: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
+  border-radius: 8px;
+  overflow: hidden;
+}
+/* 主题模式兜底（用户反馈 phycat 边框缺失）：主题框线同样按矩形假设画在
+   单元格上，覆盖区域无边可用 → 外壳补一圈兜底。色用正文色低透明度，
+   不用 --border（框架发丝线与深底同色，看不出来） */
+html[data-theme-css] .md-preview .md-table-wrap[data-has-merge] {
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  overflow: hidden;
+}
+
+/* 主题模式补回行末格的右边框（与即显同因）：主题给每行最后一格去掉
+   border-right，若该行末格不在最右列（右侧被合并格覆盖），合并格左侧就缺线 */
+html[data-theme-css] .md-preview .md-table-wrap[data-has-merge] tr > td:last-child,
+html[data-theme-css] .md-preview .md-table-wrap[data-has-merge] tr > th:last-child {
+  border-right: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* 跨行合并格内容垂直居中（与即显一致）：内容顶部对齐会让覆盖行留大白块，
+   看着像缺了一格 */
+.md-preview .md-table-wrap[data-has-merge] td[rowspan]:not([rowspan='1']),
+.md-preview .md-table-wrap[data-has-merge] th[rowspan]:not([rowspan='1']) {
+  vertical-align: middle;
 }
 /* 表头淡底仅内置模式（主题表头配色由主题的 thead/tr/th 规则接管） */
 html:not([data-theme-css]) .md-preview th {
