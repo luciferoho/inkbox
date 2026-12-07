@@ -68,6 +68,7 @@ import { createPasteLinkPlugin } from '@/editor/paste-link'
 import { openTableGrid } from '@/editor/table-grid'
 import { pmMoveListItem, pmMoveBlock } from '@/editor/list-move'
 import { pmPasteTsv } from '@/editor/tsv-paste'
+import { pmViews } from '@/editor/pm-registry'
 import { pmFormatCodeBlock } from '@/editor/code-format'
 import { pmDuplicate } from '@/editor/duplicate'
 import { createEmojiCompletionPlugin } from '@/editor/pm-emoji-completion'
@@ -78,7 +79,9 @@ import {
   clearColWidths,
   colDragMaxTotal,
   createTableWidthsPlugin,
+  domGridColCount,
   endColResize,
+  firstRowCellAtCol,
   headerKeyOf,
   hideColBoundaryFeedback,
   hitColumnBoundaryAt,
@@ -96,6 +99,7 @@ import { pmTableSpan, registerPmTableExecutor, type TableMenuAction } from '@/ed
 import { registerPmSmartPaste } from '@/editor/paste-smart'
 import { cellSelectionClipboard } from '@/editor/table-cell-copy'
 import { normalizeTables, cellSortCmp, gfmTable } from '@/editor/table-utils'
+import { buildSpanComment } from '@/editor/table-span'
 import {
   applyPmSerialRenumber,
   detectPmSerialColumns,
@@ -103,12 +107,23 @@ import {
   renumberPmColumn
 } from '@/editor/table-serial'
 import {
-  styledTableCellSchema,
-  styledTableHeaderSchema,
   pmCurrentCellBg,
   setPmCellBg,
   snapshotPmCellPositions
 } from '@/editor/wysiwyg-table-style'
+import {
+  spanTableSchema,
+  spanTableHeaderRowSchema,
+  spanTableRowSchema,
+  spanTableCellSchema,
+  spanTableHeaderSchema,
+  buildPmGrid,
+  tableHasMergedCells,
+  pmMergeCapabilities,
+  splitCellHeaderAware,
+  mergePmCells,
+  createTableMergeMarkerPlugin
+} from '@/editor/wysiwyg-table-merge'
 import { isCustomColorPicking, lastCellBgColor } from '@/editor/color-palette'
 import ColorPalettePanel from '@/components/chrome/ColorPalettePanel.vue'
 import { writeClipboard } from '@/editor/code-copy'
@@ -588,14 +603,22 @@ function handleKeys(view: EditorView, event: KeyboardEvent): boolean {
   if (event.altKey && !event.ctrlKey && !event.metaKey && inTable(state)) {
     const meta = findTableSelection(view)
     if (meta) {
+      // 含合并格的表禁用列移动（矩形下标假设）；行移动不受影响
+      const merged =
+        event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+          ? (() => {
+              const n = view.state.doc.nodeAt(meta.pos)
+              return !!n && n.type.name === 'table' && tableHasMergedCells(n)
+            })()
+          : false
       let moved = false
       if (event.key === 'ArrowUp' && meta.row >= 2) {
         moved = movePmRow(view, meta.pos, meta.row, meta.row - 1)
       } else if (event.key === 'ArrowDown') {
         moved = movePmRow(view, meta.pos, meta.row, meta.row + 1)
-      } else if (event.key === 'ArrowLeft' && meta.col > 0) {
+      } else if (event.key === 'ArrowLeft' && meta.col > 0 && !merged) {
         moved = movePmColumn(view, meta.pos, meta.col, meta.col - 1)
-      } else if (event.key === 'ArrowRight') {
+      } else if (event.key === 'ArrowRight' && !merged) {
         moved = movePmColumn(view, meta.pos, meta.col, meta.col + 1)
       }
       if (moved) {
@@ -1241,9 +1264,9 @@ function onHostMouseDownTableWidths(e: MouseEvent): void {
   e.stopPropagation()
   const startWidths = normalizeWidthsToTable(table, measured)
   const startTotal = startWidths.reduce((a, b) => a + b, 0)
-  const cells = table.rows[0].cells
+  const gridCount = domGridColCount(table)
   // 只有表格右缘（最后一列右边界）受内容列宽上限约束；内部列边界自由变宽
-  const maxTotal = col === cells.length - 1 ? colDragMaxTotal(table, startTotal) : Number.POSITIVE_INFINITY
+  const maxTotal = col === gridCount - 1 ? colDragMaxTotal(table, startTotal) : Number.POSITIVE_INFINITY
   const tableIndex = Array.from(view.dom.querySelectorAll('table')).indexOf(table)
   const key = tableKey(tabId ?? 'x', tableIndex, headerKeyOf(table))
   const startX = e.clientX
@@ -1271,16 +1294,20 @@ function onHostMouseDownTableWidths(e: MouseEvent): void {
     if (editor) refreshTableWidths(view)
     // 内容/CSS 最小宽会挡住「更窄」：把实际渲染宽度写回，否则存档是 24、渲染是 57，
     // 表格会比外壳(总宽=存档和)宽出一条，白出一根横向滚动条
-    const actual = table.rows[0].cells[col]?.getBoundingClientRect().width
+    const hitCell = firstRowCellAtCol(table, col)
+    const actual = hitCell?.getBoundingClientRect().width
     if (actual && actual - latest[col] >= 1) {
       latest = [...latest]
-      latest[col] = Math.round(actual)
+      // 合并格宽度均摊回它跨过的每一网格列
+      const span = hitCell ? Math.max(1, hitCell.colSpan || 1) : 1
+      const each = Math.max(1, Math.round(actual / span))
+      for (let k = 0; k < span && col + k < latest.length; k++) latest[col + k] = each
       setColWidths(key, latest, true)
       if (editor) refreshTableWidths(view)
     }
     // 线按「实际渲染出来的边界」定位：列宽被内容最小宽 / 内容列宽上限钳住时，
     // 指针还会继续走，但线必须停在真正的分割线上
-    const edge = table.rows[0].cells[col]?.getBoundingClientRect().right
+    const edge = hitCell?.getBoundingClientRect().right
     if (edge) showColBoundaryFeedback(table, edge, clip)
   }
   const onUp = (): void => {
@@ -1321,6 +1348,8 @@ function startColDrag(view: EditorView, table: HTMLTableElement, startCol: numbe
   // 让「拖一次」= 恰好一个撤销步（undo 回拖拽前、redo 恢复结果）
   const startNode = view.state.doc.nodeAt(tablePos)
   if (!startNode || startNode.type.name !== 'table') return
+  // 含合并格的表禁用列序拖拽（逐相邻列交换假设每行列数一致）
+  if (tableHasMergedCells(startNode)) return
   tblDragging = true
 
   let active = false
@@ -1517,6 +1546,11 @@ function toggleColSettings(table: HTMLTableElement, anchorBtn: HTMLButtonElement
   }
   const items = readTableColItems(table)
   if (!items.length) return
+  // 含合并格的表禁用列设置（拖拽重排按矩形网格下标交换，会挪错覆盖位）
+  const merged = Array.from(table.rows).some((row) =>
+    Array.from(row.cells).some((c) => (c.colSpan || 1) > 1 || (c.rowSpan || 1) > 1)
+  )
+  if (merged) return
   colSettingsTable = table
   colSettingsItems.value = items
   colSettingsDrag.value = null
@@ -2747,11 +2781,40 @@ function selectPmTableCell(
    findTableSelection 按当前选区复算，不依赖浮层工具条的状态。
    tablePos：右键时锁定的表格位置（复制/转文本用它，避免落点未落光标时复制错表）。 */
 
-function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boolean {
+function executeTableMenuAction(action: TableMenuAction, tablePos?: number, cellPos?: number): boolean {
   if (!editor) return false
   const run = (fn: () => void): boolean => {
     fn()
     return true
+  }
+  // 含合并格的表禁用一切按「矩形网格」假设的列结构操作（行操作走 prosemirror-tables
+  // 原生命令，TableMap 感知 rowspan，无需禁用）
+  const mergedGuard = (view: ReturnType<typeof getView>): boolean => {
+    if (!view) return false
+    const pos = tablePos ?? findTableSelection(view)?.pos
+    if (pos == null) return false
+    const node = view.state.doc.nodeAt(pos)
+    return !!node && node.type.name === 'table' && tableHasMergedCells(node)
+  }
+  // 右键锁定的是「被点表格的文档位置」：多实例并存（重挂载竞态）时本实例的文档
+  // 可能不含它——按 tablePos 反查持有该表的视图：优先可见实例（用户点的就是它），
+  // 其次任意持有该表的实例，最后回退本实例视图
+  const viewForTable = (): ReturnType<typeof getView> => {
+    if (tablePos != null) {
+      let fallback: ReturnType<typeof getView> = null
+      for (const v of pmViews()) {
+        try {
+          const n = v.state.doc.nodeAt(tablePos)
+          if (!(n && n.type.name === 'table')) continue
+          if (v.dom.clientHeight > 0) return v
+          fallback ??= v
+        } catch {
+          /* 位置超出该实例文档：下一个 */
+        }
+      }
+      if (fallback) return fallback
+    }
+    return getView()
   }
   switch (action) {
     /* 常用格式（Typora 表格右键同样提供；表格单元格内也能就地加粗/链接） */
@@ -2789,6 +2852,8 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
       const view = getView()
       const t = view ? findTableSelection(view) : null
       if (!view || !t) return false
+      // 合并表禁用删列（矩形下标假设）；删行/删表不受影响
+      if (action === 'col-delete' && mergedGuard(view)) return false
       const span = pmTableSpan(view.state)
       if (span && action === 'row-delete' && span.bottom - span.top > 1) {
         return deletePmRows(view, span.pos, span.top, span.bottom)
@@ -2811,6 +2876,7 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
       const view = getView()
       const meta = view ? findTableSelection(view) : null
       if (!view || !meta) return false
+      if (mergedGuard(view)) return false
       const to = meta.col + (action === 'col-move-left' ? -1 : 1)
       return movePmColumn(view, meta.pos, meta.col, to)
     }
@@ -2832,26 +2898,27 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
       const view = getView()
       const meta = view ? findTableSelection(view) : null
       if (!view || !meta) return false
+      if (mergedGuard(view)) return false
       const how = action === 'align-none' ? null : (action.slice(6) as 'left' | 'center' | 'right')
       return setColumnAlign(view, meta.pos, meta.col, how)
     }
     case 'auto-width':
       return run(() => resetWysiwygTableWidths())
     case 'copy-tsv': {
-      // 复制为 TSV（6.4b）：单元格文本逐行制表符连接，Excel 可直接贴
+      // 复制为 TSV（6.4b）：单元格文本逐行制表符连接，Excel 可直接贴。
+      // 网格感知：合并格的覆盖位输出空串（矩形输出，Excel 直接可用）
       const view = getView()
       if (!view) return false
       const pos = tablePos ?? findTableSelection(view)?.pos
       if (pos == null) return false
       const node = view.state.doc.nodeAt(pos)
       if (!node || node.type.name !== 'table') return false
-      const rows: string[] = []
-      node.forEach((row) => {
-        const cells: string[] = []
-        row.forEach((cell) => cells.push(cell.textContent.trim()))
-        rows.push(cells.join('\t'))
-      })
-      void writeClipboard(rows.join('\n'))
+      const grid = buildPmGrid(node)
+      if (!grid) return false
+      const lines = grid.rows.map((row) =>
+        row.items.map((item) => (item.cell ? item.cell.textContent.trim() : '')).join('\t')
+      )
+      void writeClipboard(lines.join('\n'))
       return true
     }
     case 'col-sort-asc':
@@ -2862,6 +2929,7 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
       const view = getView()
       const meta = view ? findTableSelection(view) : null
       if (!view || !meta) return false
+      if (mergedGuard(view)) return false
       const table = view.state.doc.nodeAt(meta.pos)
       if (!table || table.childCount < 2) return false
       const serialCols = detectPmSerialColumns(table)
@@ -2887,12 +2955,83 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
     case 'col-renumber': {
       const view = getView()
       const meta = view ? findTableSelection(view) : null
-      return view && meta ? renumberPmColumn(view, meta.pos, meta.col) : false
+      if (!view || !meta || mergedGuard(view)) return false
+      return renumberPmColumn(view, meta.pos, meta.col)
     }
     case 'col-add-serial': {
       const view = getView()
       const pos = tablePos ?? (view ? findTableSelection(view)?.pos : undefined)
-      return view && pos != null ? insertPmSerialColumn(view, pos) : false
+      if (!view || pos == null || mergedGuard(view)) return false
+      return insertPmSerialColumn(view, pos)
+    }
+    case 'merge-cells': {
+      const view = viewForTable()
+      if (!view) return false
+      return mergePmCells(view)
+    }
+    case 'split-cell': {
+      const view = viewForTable()
+      if (!view) return false
+      // 光标可能不在要拆的合并格内（右键点在格子空白处被 posAtCoords 解析到邻格、
+      // 点击被浮层拦截等）：优先用 onContext 钉下的 cellPos，其次扫目标表的锚格
+      let inSpannedCell = false
+      try {
+        const { $from } = view.state.selection
+        for (let d = $from.depth; d > 0; d--) {
+          const n = $from.node(d)
+          const role = n.type.spec.tableRole
+          if (role === 'cell' || role === 'header_cell') {
+            inSpannedCell = Number(n.attrs.colspan ?? 1) > 1 || Number(n.attrs.rowspan ?? 1) > 1
+            break
+          }
+        }
+      } catch {
+        inSpannedCell = false
+      }
+      if (!inSpannedCell) {
+        // 优先级：右键落点格 cellPos > 目标表内第一个带 span 的锚格
+        const relocateTo = (cellDocPos: number): boolean => {
+          try {
+            const node = view.state.doc.nodeAt(cellDocPos)
+            if (
+              !node ||
+              (node.type.name !== 'table_cell' && node.type.name !== 'table_header') ||
+              (Number(node.attrs.colspan ?? 1) <= 1 && Number(node.attrs.rowspan ?? 1) <= 1)
+            ) {
+              return false
+            }
+            view.dispatch(
+              view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(cellDocPos + 1)))
+            )
+            return true
+          } catch {
+            return false
+          }
+        }
+        let relocated = false
+        if (cellPos != null) relocated = relocateTo(cellPos)
+        if (!relocated) {
+          const pos = tablePos ?? findTableSelection(view)?.pos
+          if (pos != null) {
+            const node = view.state.doc.nodeAt(pos)
+            if (node && node.type.name === 'table') {
+              let anchorPos = -1
+              node.descendants((child, childPos) => {
+                if (
+                  anchorPos < 0 &&
+                  (child.type.name === 'table_cell' || child.type.name === 'table_header') &&
+                  (Number(child.attrs.colspan ?? 1) > 1 || Number(child.attrs.rowspan ?? 1) > 1)
+                ) {
+                  anchorPos = pos + 1 + childPos
+                }
+                return anchorPos < 0
+              })
+              if (anchorPos >= 0) relocated = relocateTo(anchorPos)
+            }
+          }
+        }
+      }
+      return splitCellHeaderAware(view.state, (tr) => view.dispatch(tr.scrollIntoView()))
     }
     case 'copy-table':
     case 'to-text': {
@@ -2903,20 +3042,35 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number): boo
       if (pos == null) return false
       const node = view.state.doc.nodeAt(pos)
       if (!node || node.type.name !== 'table') return false
+      // 网格感知：合并表输出矩形（锚格带 span/bg 标记、覆盖位空串），普通表与原行为一致
+      const grid = buildPmGrid(node)
+      if (!grid) return false
       const rows: string[][] = []
       const plainRows: string[][] = []
       let aligns: (string | null)[] = []
-      node.forEach((row, _off, rowIndex) => {
+      grid.rows.forEach((row, rowIndex) => {
         const cells: string[] = []
         const plains: string[] = []
         const rowAligns: (string | null)[] = []
-        row.forEach((cell) => {
+        for (const item of row.items) {
+          const cell = item.cell
+          if (!cell) {
+            cells.push('')
+            plains.push('')
+            rowAligns.push(null)
+            continue
+          }
           const txt = cell.textContent.trim()
           const bg = typeof cell.attrs.bg === 'string' && cell.attrs.bg ? cell.attrs.bg : null
+          const spanComment = buildSpanComment(
+            Math.max(1, Number(cell.attrs.colspan ?? 1) || 1),
+            Math.max(1, Number(cell.attrs.rowspan ?? 1) || 1)
+          )
+          const marked = bg ? (txt ? `<!-- bg:${bg} -->${txt}` : `<!-- bg:${bg} -->`) : txt
           plains.push(txt)
-          cells.push(bg ? (txt ? `<!-- bg:${bg} -->${txt}` : `<!-- bg:${bg} -->`) : txt)
+          cells.push(spanComment ? `${spanComment}${marked}` : marked)
           rowAligns.push((cell.attrs.alignment as string | null) ?? null)
-        })
+        }
         if (rowIndex === 0) aligns = rowAligns
         rows.push(cells)
         plainRows.push(plains)
@@ -3063,9 +3217,13 @@ onMounted(() => {
     .use(commonmark)
     .use(styledImageSchema)
     .use(gfm)
-    // 表格单元格填充颜色（<!-- bg:#xxxxxx --> 持久化，扩展 table_cell / table_header）
-    .use(styledTableCellSchema)
-    .use(styledTableHeaderSchema)
+    // 表格单元格填充颜色（<!-- bg:#xxxxxx --> 持久化，扩展 table_cell / table_header）；
+    // 单元格合并（<!-- span:CxR --> 持久化 + 网格感知序列化）叠加在 bg 扩展之上
+    .use(spanTableCellSchema)
+    .use(spanTableHeaderSchema)
+    .use(spanTableSchema)
+    .use(spanTableRowSchema)
+    .use(spanTableHeaderRowSchema)
     // KaTeX 数学：schema → 视图 → 输入规则（顺序无强约束，均需 .use 挂载）
     .use(mathInlineSchema)
     .use(mathBlockSchema)
@@ -3133,6 +3291,8 @@ onMounted(() => {
     .use(leafDeletePlugin)
     .use(hrNodeView)
     .use(tableNodeView)
+    // 合并表布局标记（table[data-has-merge] → CSS 退回 auto 布局，防长文本撑爆）
+    .use($prose(() => createTableMergeMarkerPlugin()))
     .use(taskTogglePlugin)
     .use(spellcheckPlugin)
     .use(wysiwygFocusPlugin)

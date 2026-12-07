@@ -1,6 +1,7 @@
 import { NodeSelection, Plugin, PluginKey, type EditorState } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import type { Node as PMNode } from '@milkdown/kit/prose/model'
+import { tableHasMergedCells } from './wysiwyg-table-merge'
 
 /**
  * 即显元素工具条（图片/表格上下文浮层,数据层）：
@@ -82,7 +83,12 @@ export function tableMeta(state: EditorState): Pick<ElToolbarState, 'row' | 'col
     col: colIndex,
     // 表头（第 0 行）不可删；只有表头时也无行可删
     canDeleteRow: !!table && rowIndex >= 1 && table.childCount > 1,
-    canDeleteCol: !!table && table.childCount > 0 && table.child(0).childCount > 1
+    // 含合并格的表禁用删列（矩形下标假设）
+    canDeleteCol:
+      !!table &&
+      table.childCount > 0 &&
+      table.child(0).childCount > 1 &&
+      !tableHasMergedCells(table)
   }
 }
 

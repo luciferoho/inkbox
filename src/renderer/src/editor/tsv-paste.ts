@@ -11,6 +11,7 @@ import {
   detectSourceSerialColumns,
   renumberSourceTableLines
 } from './table-serial'
+import { tableHasMergedCells } from './wysiwyg-table-merge'
 
 /**
  * TSV 粘贴 → 表格（M6 6.4a，Typora 行为）：
@@ -128,6 +129,11 @@ export function pmPasteTsv(view: PMView, text: string): boolean {
       tableDepth = d
       break
     }
+  }
+  // 含合并格的表不接管：fillTable 按矩形网格重建整表，会拆掉已有合并
+  if (tableDepth >= 0) {
+    const t = $from.node(tableDepth)
+    if (tableHasMergedCells(t)) return false
   }
   if (tableDepth < 0) {
     // 表格外：建表插到当前块后（当前块为空段落则原地替换；空文档插在 0）

@@ -16,6 +16,19 @@
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import type { EditorView as PmView } from '@milkdown/kit/prose/view'
+import { tableHasMergedCells } from './wysiwyg-table-merge'
+
+/** DOM 层判断：表格是否含合并格（rowspan/colspan）。列宽记忆按「矩形网格」
+ *  模型存取，对合并表注入会撑宽表格/错位（实测 1560px 超宽 + 横向滚动条），
+ *  全链路禁用：记忆注入、拖拽、边界命中在合并表上一律跳过 */
+function domTableHasMerged(table: HTMLTableElement): boolean {
+  for (const row of Array.from(table.rows)) {
+    for (const cell of Array.from(row.cells)) {
+      if ((cell.colSpan || 1) > 1 || (cell.rowSpan || 1) > 1) return true
+    }
+  }
+  return false
+}
 
 const MAX_ENTRIES = 200
 
@@ -70,14 +83,57 @@ export function clearColWidths(key: string): void {
 
 /* ---------- 预览侧（普通 HTML，内联宽度） ---------- */
 
-/** 表格当前各列宽：优先读表头单元格的注入宽度，否则按 DOM 实测 */
-export function widthsFromDom(table: HTMLTableElement): number[] | null {
+/* 合并单元格网格感知：列宽数组一律按「网格列」（colspan 展开后的列号）存取；
+ * 合并格的宽度 = 跨过的网格列宽之和。普通表（无合并）行为与原来逐字节一致。 */
+
+/** 首行网格列展开：每个 DOM 单元格映射到起始网格列与跨列数 */
+export interface DomGridCell {
+  cell: HTMLTableCellElement
+  colStart: number
+  colSpan: number
+}
+
+export function firstRowGrid(table: HTMLTableElement): DomGridCell[] {
   const first = table.rows[0]
-  if (!first) return null
-  return Array.from(first.cells).map((c) => {
-    const w = parseFloat((c as HTMLElement).style.width)
-    return Number.isFinite(w) && w > 0 ? Math.round(w) : Math.round(c.getBoundingClientRect().width)
-  })
+  if (!first) return []
+  const out: DomGridCell[] = []
+  let cursor = 0
+  for (const cell of Array.from(first.cells)) {
+    const colSpan = Math.max(1, cell.colSpan || 1)
+    out.push({ cell, colStart: cursor, colSpan })
+    cursor += colSpan
+  }
+  return out
+}
+
+/** 网格列数 = 首行所有单元格 colSpan 之和 */
+export function domGridColCount(table: HTMLTableElement): number {
+  const cols = firstRowGrid(table)
+  if (!cols.length) return 0
+  const last = cols[cols.length - 1]
+  return last.colStart + last.colSpan
+}
+
+/** 网格列 → 首行单元格（该列被合并格覆盖时返回那个合并格） */
+export function firstRowCellAtCol(table: HTMLTableElement, col: number): HTMLTableCellElement | null {
+  for (const c of firstRowGrid(table)) {
+    if (col >= c.colStart && col < c.colStart + c.colSpan) return c.cell
+  }
+  return null
+}
+
+/** 表格当前各列宽：优先读表头单元格的注入宽度，否则按 DOM 实测。
+ *  合并格的宽度均摊到它跨过的网格列 */
+export function widthsFromDom(table: HTMLTableElement): number[] | null {
+  const cols = firstRowGrid(table)
+  if (!cols.length) return null
+  const widths: number[] = []
+  for (const c of cols) {
+    const w = parseFloat(c.cell.style.width)
+    const one = Number.isFinite(w) && w > 0 ? Math.round(w) : Math.round(c.cell.getBoundingClientRect().width)
+    for (let k = 0; k < c.colSpan; k++) widths.push(Math.max(1, Math.round(one / c.colSpan)))
+  }
+  return widths
 }
 
 /** 把列宽注入预览表格：fixed 布局 + 列内所有单元格内联 px 宽度。
@@ -85,9 +141,8 @@ export function widthsFromDom(table: HTMLTableElement): number[] | null {
  *  逐列取整的误差由最后一列吸收：否则多列各自四舍五入会累积出几像素，
  *  下一次拖拽再读回这些宽度，表格就会一路「长胖」并顶破内容列。 */
 export function applyColWidths(table: HTMLTableElement, widths: number[]): void {
-  const first = table.rows[0]
-  if (!first) return
-  const colCount = first.cells.length
+  if (domTableHasMerged(table)) return
+  const colCount = domGridColCount(table)
   if (colCount === 0 || widths.length < colCount) return
   const total = Math.round(widths.slice(0, colCount).reduce((a, b) => a + b, 0))
   if (total <= 0) return
@@ -98,12 +153,20 @@ export function applyColWidths(table: HTMLTableElement, widths: number[]): void 
   table.style.width = `${Math.round(rounded.reduce((a, b) => a + b, 0))}px`
   table.style.minWidth = '0'
   table.style.maxWidth = 'none'
+  // 逐行按 colSpan 展开写宽（行内格子自左向右紧铺，游标累加即网格列起点）：
+  // 合并格的宽度 = 跨过的网格列宽之和
+  const spanSum = (start: number, n: number): number => {
+    let s = 0
+    for (let k = start; k < start + n && k < colCount; k++) s += rounded[k]
+    return s
+  }
   for (const row of Array.from(table.rows)) {
-    for (let i = 0; i < colCount; i++) {
-      const cell = row.cells[i] as HTMLElement | undefined
-      if (!cell) continue
-      const px = `${rounded[i]}px`
-      if (cell.style.width !== px) cell.style.width = px
+    let cursor = 0
+    for (const cell of Array.from(row.cells)) {
+      const colSpan = Math.max(1, cell.colSpan || 1)
+      const px = `${spanSum(cursor, colSpan)}px`
+      if ((cell as HTMLElement).style.width !== px) (cell as HTMLElement).style.width = px
+      cursor += colSpan
     }
   }
 }
@@ -135,19 +198,22 @@ export interface ColBoundaryHit {
 
 /** 列边界命中检测：x 距某列边界 ≤ tol px 时返回列号与边界坐标，否则 null。
  *  只认内部边界（归属左侧列）与表格右缘（归属最后一列）：
- *  表格左缘不可拖——首列左侧没有「两列之间」的分割线，拖它只会让整表平移错觉。 */
+ *  表格左缘不可拖——首列左侧没有「两列之间」的分割线，拖它只会让整表平移错觉。
+ *  colSpan 感知：返回的列号是网格列；合并格内部没有真实分割线（首行单元格外
+ *  缘才是边界），合并格左缘命中时调整的是它前一列。 */
 export function hitColumnBoundaryAt(table: HTMLTableElement, x: number, tol = 5): ColBoundaryHit | null {
-  const first = table.rows[0]
-  if (!first || first.cells.length < 1) return null
-  const cells = Array.from(first.cells)
-  // 内部边界：第 i 列左缘 = 第 i-1 与 i 列之间 → 调整第 i-1 列
-  for (let i = 1; i < cells.length; i++) {
-    const left = cells[i].getBoundingClientRect().left
-    if (Math.abs(x - left) <= tol) return { col: i - 1, edgeX: left }
+  if (domTableHasMerged(table)) return null
+  const cols = firstRowGrid(table)
+  if (cols.length < 1) return null
+  // 内部边界：第 i 个单元格左缘 = 网格列 cols[i].colStart 的左界 → 调整前一列
+  for (let i = 1; i < cols.length; i++) {
+    const left = cols[i].cell.getBoundingClientRect().left
+    if (Math.abs(x - left) <= tol) return { col: cols[i].colStart - 1, edgeX: left }
   }
   // 表格右缘：调整最后一列（可通过收窄最后一列把表格缩回内容区）
-  const right = cells[cells.length - 1].getBoundingClientRect().right
-  if (Math.abs(x - right) <= tol) return { col: cells.length - 1, edgeX: right }
+  const last = cols[cols.length - 1]
+  const right = last.cell.getBoundingClientRect().right
+  if (Math.abs(x - right) <= tol) return { col: last.colStart + last.colSpan - 1, edgeX: right }
   return null
 }
 
@@ -273,6 +339,7 @@ export function dragColumnWidth(
 ): boolean {
   const hit = hitColumnBoundaryAt(table, down.clientX)
   if (!hit) return false
+  if (domTableHasMerged(table)) return false
   const col = hit.col
   const measured = widthsFromDom(table)
   if (!measured) return false
@@ -280,9 +347,9 @@ export function dragColumnWidth(
   down.preventDefault()
   const startWidths = normalizeWidthsToTable(table, measured)
   const startTotal = startWidths.reduce((a, b) => a + b, 0)
-  const cells = table.rows[0].cells
+  const gridCount = domGridColCount(table)
   // 只有表格右缘（最后一列右边界）受内容列宽上限约束
-  const maxTotal = col === cells.length - 1 ? colDragMaxTotal(table, startTotal) : Number.POSITIVE_INFINITY
+  const maxTotal = col === gridCount - 1 ? colDragMaxTotal(table, startTotal) : Number.POSITIVE_INFINITY
   const startX = down.clientX
   beginColResize()
   let active = false
@@ -303,15 +370,19 @@ export function dragColumnWidth(
     applyColWidths(table, latest)
     // 内容/CSS 最小宽会挡住「更窄」：把实际渲染宽度写回，否则存档是 24、渲染是 57，
     // 表格会比外壳(总宽=存档和)宽出一条，白出一根横向滚动条
-    const actual = table.rows[0].cells[col]?.getBoundingClientRect().width
+    const hitCell = firstRowCellAtCol(table, col)
+    const actual = hitCell?.getBoundingClientRect().width
+    const span = hitCell ? Math.max(1, hitCell.colSpan || 1) : 1
     if (actual && actual - latest[col] >= 1) {
       latest = [...latest]
-      latest[col] = Math.round(actual)
+      // 合并格宽度均摊回它跨过的每一网格列
+      const each = Math.max(1, Math.round(actual / span))
+      for (let k = 0; k < span && col + k < latest.length; k++) latest[col + k] = each
       applyColWidths(table, latest)
     }
     // 线按「实际渲染出来的边界」定位：列宽被内容最小宽 / 内容列宽上限钳住时，
     // 指针还会继续走，但线必须停在真正的分割线上（同步读 rect 会触发一次布局）
-    const edge = table.rows[0].cells[col]?.getBoundingClientRect().right
+    const edge = hitCell?.getBoundingClientRect().right
     if (edge) showColBoundaryFeedback(table, edge, clip)
   }
   const onUp = (): void => {
@@ -366,6 +437,8 @@ export function createTableWidthsPlugin(getTabId: () => number | string | null):
         state.doc.descendants((node, pos) => {
           if (node.type.name !== 'table') return true
           tableIndex++
+          // 合并表禁用列宽记忆注入：矩形网格模型对合并格错位（撑宽/横向滚动）
+          if (tableHasMergedCells(node)) return false
           const widths = getColWidths(tableKey(tabId, tableIndex, headerKeyOfNode(node)))
           if (!widths || widths.length < 1) return false
           const total = widths.reduce((a, b) => a + b, 0)
@@ -378,18 +451,36 @@ export function createTableWidthsPlugin(getTabId: () => number | string | null):
               style: `width: ${Math.round(total)}px; max-width: 100%; min-width: 0`,
             })
           )
-          node.forEach((row, rowOffset) => {
-            row.forEach((cell, cellOffset, cellIndex) => {
-              // 第二个参数是行内容内的偏移（拼接位置用），列号必须取第三个参数
-              const idx = cellIndex
-              if (idx >= widths.length) return
-              const from = pos + 1 + rowOffset + 1 + cellOffset
-              const to = from + cell.nodeSize
-              decos.push(
-                Decoration.node(from, to, {
-                  style: `width: ${Math.round(widths[idx])}px`,
-                })
-              )
+          // 合并感知：逐行按单元格 colspan 占据网格列（跨行格标记后续行的占用），
+          // 单格装饰宽度 = 它跨过的网格列宽之和；普通表退化为逐列一一映射
+          const occupied = new Map<number, Set<number>>()
+          node.forEach((row, rowOffset, rowIndex) => {
+            const own = occupied.get(rowIndex) ?? new Set<number>()
+            occupied.set(rowIndex, own)
+            let cursor = 0
+            row.forEach((cell, cellOffset) => {
+              while (own.has(cursor)) cursor++
+              const colspan = Math.max(1, Number(cell.attrs.colspan ?? 1) || 1)
+              const rowspan = Math.max(1, Number(cell.attrs.rowspan ?? 1) || 1)
+              let w = 0
+              for (let k = cursor; k < cursor + colspan && k < widths.length; k++) w += widths[k]
+              if (w > 0) {
+                const from = pos + 1 + rowOffset + 1 + cellOffset
+                decos.push(
+                  Decoration.node(from, from + cell.nodeSize, {
+                    style: `width: ${Math.round(w)}px`,
+                  })
+                )
+              }
+              for (let rr = rowIndex; rr < rowIndex + rowspan; rr++) {
+                let set = occupied.get(rr)
+                if (!set) {
+                  set = new Set<number>()
+                  occupied.set(rr, set)
+                }
+                for (let cc = cursor; cc < cursor + colspan; cc++) set.add(cc)
+              }
+              cursor += colspan
             })
           })
           return false
