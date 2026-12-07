@@ -262,12 +262,48 @@ const EXPORT_TASK_LIST_FIX = `
   padding-left: 1.7em !important;
   text-indent: 0 !important;
 }
-.md-preview.md-preview li.task-list-item > input.task-item-checkbox,
-.md-preview.md-preview li[data-item-type='task'] > input.task-item-checkbox {
+.md-preview.md-preview li.task-list-item .task-item-checkbox:is(input, span),
+.md-preview.md-preview li[data-item-type='task'] .task-item-checkbox:is(input, span) {
+  /* 注意：实际结构是 li > p > input（任务项段落包裹），不能用直接子选择器；
+     position: absolute 相对 li（下面的 FIX 给 li 设了 position: relative） */
   position: absolute;
   left: 0;
   top: 0.32em;
   margin: 0 !important;
+}
+/* span 替换版（PDF 打印路径不能用 input 自绘）：纯 CSS 方框 + 勾，
+   与 preview.css 内置自绘同款观感，随导出令牌配色 */
+.md-preview.md-preview span.task-item-checkbox {
+  display: block;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  border: 1.5px solid color-mix(in srgb, var(--text-2) 65%, transparent);
+  border-radius: 4px;
+  background: transparent;
+}
+.md-preview.md-preview span.task-item-checkbox[data-checked='1'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  /* PDF 打印默认省略背景色（economy）：不强制 exact 时勾选态只剩边框（空心框） */
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.md-preview.md-preview span.task-item-checkbox[data-checked='1']::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 0.3em;
+  height: 0.52em;
+  margin: -0.28em 0 0 -0.16em;
+  border: solid var(--check-fg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+/* 已完成项文字转次要色（与 preview.css 的 input:checked 版对齐；span 版用 :has） */
+.md-preview.md-preview li.task-list-item:has(span.task-item-checkbox[data-checked='1']) > p {
+  color: var(--text-2);
 }
 `
 

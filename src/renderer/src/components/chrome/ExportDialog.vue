@@ -198,6 +198,18 @@ async function activePreviewHtml(): Promise<string | null> {
     s.style.removeProperty('table-layout')
     if (!s.getAttribute('style')) s.removeAttribute('style')
   })
+  // 任务复选框：input 在 PDF 打印路径里会被 Chromium 按原生控件绘制（appearance:none
+  // 的自绘方框被丢弃 → 蓝色系统复选框，与主题不符）。导出统一替换成纯 CSS 绘制的
+  // span（data-checked 标记状态），屏幕与打印完全一致
+  clone.querySelectorAll('input.task-item-checkbox').forEach((el) => {
+    const input = el as HTMLInputElement
+    const span = document.createElement('span')
+    span.className = 'task-item-checkbox'
+    span.setAttribute('data-checked', input.checked ? '1' : '0')
+    if (input.getAttribute('type')) span.setAttribute('role', 'img')
+    span.setAttribute('aria-label', input.checked ? 'checked' : 'unchecked')
+    input.replaceWith(span)
+  })
   // 亮/暗极性不一致时按导出极性重出 mermaid 图
   await renderMermaidForExport(clone, exportIsDark())
   return clone.innerHTML
