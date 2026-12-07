@@ -7,6 +7,12 @@ import { exportExtraCss } from '@/services/appearance'
 import { mdToLaTeX } from '@/services/latex'
 import { mdToOPML } from '@/services/opml'
 import { buildEpubBase64 } from '@/services/epub'
+import {
+  loadMermaid,
+  withMermaidLock,
+  applyMermaidExportConfigInLock,
+  configMermaidFor
+} from '@/services/mermaid'
 import { t } from '@/i18n'
 // pdf.js 按需加载 + 独立 worker 资源（Electron iframe 内嵌 PDF 查看器不可靠，自渲染最稳）
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
@@ -134,7 +140,48 @@ watch(
   }
 )
 
-function activePreviewHtml(): string | null {
+/** 导出极性（PDF 恒亮色；HTML/PNG 跟随所选主题） */
+function exportIsDark(): boolean {
+  return fmt.value !== 'pdf' && exportTheme.value === 'dark'
+}
+
+/** 导出与当前应用主题极性不一致时重渲染 mermaid：
+ *  预览里的图是按应用当前主题渲染的（暗色图 = 深色节点 + 浅色文字），直接放进
+ *  白底导出页会变成一坨深色块；且 PDF 打印净化（EXPORT_SANITIZE_PRINT）的
+ *  !important 深色规则会命中 foreignObject 内的 HTML 标签，把浅色文字压成深色，
+ *  整张图糊成黑块（用户实测）。这里按导出极性用 mermaid.render 重出图。 */
+async function renderMermaidForExport(clone: HTMLElement, dark: boolean): Promise<void> {
+  const nodes = [...clone.querySelectorAll<HTMLElement>('.mermaid')]
+  if (!nodes.length) return
+  if ((ui.effectiveTheme === 'dark') === dark) return // 极性一致，直接复用现有 SVG
+  const inst = await loadMermaid(dark)
+  if (!inst) return
+  const jobs: { el: HTMLElement; code: string }[] = []
+  for (const el of nodes) {
+    // 已渲染节点的 textContent 是 SVG 文本，源码在 data-mermaid-src；未渲染的占位
+    // textContent 本身就是源码
+    const code = el.getAttribute('data-mermaid-src') || el.textContent || ''
+    if (code.trim()) jobs.push({ el, code })
+  }
+  if (!jobs.length) return
+  await withMermaidLock(async () => {
+    // 导出专用色板（纯内置、不读应用令牌）：应用当前可能是暗色主题，
+    // themeVars 会把暗色令牌盖到亮色板上，渲染出来仍是暗色图
+    applyMermaidExportConfigInLock(dark)
+    for (let i = 0; i < jobs.length; i++) {
+      try {
+        const { svg } = await inst.render(`luci-export-${Date.now()}-${i}`, jobs[i].code)
+        if (svg && svg.includes('<svg')) jobs[i].el.innerHTML = svg
+      } catch {
+        /* 单图失败：保留原图，不阻断导出 */
+      }
+    }
+  })
+  // 恢复应用当前极性的配置（应用内 DOM 不重画；排串行链避免与渲染轮冲突）
+  configMermaidFor(ui.effectiveTheme === 'dark')
+}
+
+async function activePreviewHtml(): Promise<string | null> {
   const preview = document.querySelector('.md-preview')
   if (!preview || !preview.innerHTML.trim()) return null
   // 剥离预览专用的代码块 chrome（语言标签栏/复制按钮），导出产物保持纯净结构
@@ -151,6 +198,8 @@ function activePreviewHtml(): string | null {
     s.style.removeProperty('table-layout')
     if (!s.getAttribute('style')) s.removeAttribute('style')
   })
+  // 亮/暗极性不一致时按导出极性重出 mermaid 图
+  await renderMermaidForExport(clone, exportIsDark())
   return clone.innerHTML
 }
 
@@ -224,7 +273,7 @@ async function regenerate(): Promise<void> {
     if (seq === genSeq) generating.value = false
     return
   }
-  const body = activePreviewHtml()
+  const body = await activePreviewHtml()
   if (body === null) {
     previewFailed.value = true
     return
@@ -325,7 +374,7 @@ async function doExport(): Promise<void> {
     }
     return
   }
-  const body = activePreviewHtml()
+  const body = await activePreviewHtml()
   if (body === null) {
     ui.showToast(t('export.emptyDoc'))
     return

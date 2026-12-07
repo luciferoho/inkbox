@@ -286,6 +286,20 @@ export function applyMermaidConfigInLock(dark: boolean): void {
   if (mermaidMod) configMermaid(mermaidMod, dark)
 }
 
+/** 串行锁内应用「导出专用」配置：纯内置色板，不读应用 DOM 令牌。
+ *  导出极性常与当前应用主题相反（PDF 恒亮色、HTML/PNG 可选浅色），而
+ *  themeVars 会把应用当前（可能是暗色）令牌盖到色板上——用这个函数保证
+ *  导出图与导出页（白底净化）同色系。渲染完调用方需 configMermaidFor 还原 */
+export function applyMermaidExportConfigInLock(dark: boolean): void {
+  if (!mermaidMod) return
+  mermaidMod.initialize({
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: 'base',
+    themeVariables: { ...(dark ? MERMAID_DARK : MERMAID_LIGHT) }
+  })
+}
+
 /** 主题切换：清缓存 + 重配置（两侧渲染方各自随后重画自己的图）。
  *  initialize 排串行链（理由同 configMermaidFor） */
 export function rethemeMermaid(dark: boolean): void {
