@@ -1,4 +1,5 @@
 import { TextSelection, type Transaction } from '@milkdown/kit/prose/state'
+import { CellSelection } from '@milkdown/kit/prose/tables'
 import { Fragment, type Node as PMNode, type Schema } from '@milkdown/kit/prose/model'
 import type { EditorView as PMView } from '@milkdown/kit/prose/view'
 import type { EditorView as CmView } from '@codemirror/view'
@@ -198,8 +199,33 @@ export function pmPasteTsv(view: PMView, text: string): boolean {
   const nb = tr.doc.nodeAt(tablePos)
   if (nb) {
     const lr = Math.min(r0 + rows.length - 1, nb.childCount - 1)
-    const lc = Math.min(c0 + rows[0].length - 1, nb.child(lr).childCount - 1)
-    focusCell(tr, tablePos, lr, lc)
+    // 粘贴区域右下列：取所有行最大宽度（TSV 各行可不等长），并 clamp 到表列数
+    const maxW = Math.max(...rows.map((r) => r.length))
+    const lc = Math.min(c0 + maxW - 1, nb.child(lr).childCount - 1)
+    // Excel 语义：粘贴后选中整个粘贴区域（原先是光标停在区域末格）。
+    // 区域坐标 → 文档位置后直接构造 CellSelection；位置异常退回光标定位
+    const rowStarts: number[] = []
+    let off = tablePos + 1
+    for (let i = 0; i < nb.childCount; i++) {
+      rowStarts.push(off)
+      off += nb.child(i).nodeSize
+    }
+    const cellPosOf = (r: number, c: number): number => {
+      const row = nb.child(r)
+      let p = rowStarts[r] + 1
+      for (let i = 0; i < c && i < row.childCount; i++) p += row.child(i).nodeSize
+      return p
+    }
+    let selected = false
+    try {
+      tr.setSelection(
+        new CellSelection(tr.doc.resolve(cellPosOf(r0, c0)), tr.doc.resolve(cellPosOf(lr, Math.max(c0, lc))))
+      )
+      selected = true
+    } catch {
+      selected = false
+    }
+    if (!selected) focusCell(tr, tablePos, lr, lc)
   }
   view.dispatch(tr.scrollIntoView())
   return true
