@@ -268,7 +268,10 @@ const EXPORT_TASK_LIST_FIX = `
      position: absolute 相对 li（下面的 FIX 给 li 设了 position: relative） */
   position: absolute;
   left: 0;
-  top: 0.32em;
+  /* 与 preview.css 应用内定位一致：行高一半处再上移自身一半 = 与首行文字垂直居中。
+     （写成 top:0.32em 会与继承的 translate:-50% 双重扣减，框整体偏上） */
+  top: 0.5lh;
+  translate: 0 -50%;
   margin: 0 !important;
 }
 /* span 替换版（PDF 打印路径不能用 input 自绘）：纯 CSS 方框 + 勾，
@@ -300,6 +303,9 @@ const EXPORT_TASK_LIST_FIX = `
   border: solid var(--check-fg);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
+  /* preview.css 的基础 ::after 规则带 opacity:0（勾默认隐藏、:checked 才显示）；
+     这里必须显式置 1，否则 css 里勾形存在但全透明 */
+  opacity: 1;
 }
 /* 已完成项文字转次要色（与 preview.css 的 input:checked 版对齐；span 版用 :has） */
 .md-preview.md-preview li.task-list-item:has(span.task-item-checkbox[data-checked='1']) > p {
