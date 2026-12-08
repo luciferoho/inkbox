@@ -145,6 +145,11 @@ function exportIsDark(): boolean {
   return fmt.value !== 'pdf' && exportTheme.value === 'dark'
 }
 
+/** 导出排版偏好（设置 → 字号/行距）：与编辑器/预览同一来源，保证产物排版一致 */
+function typographyOpts(): { fontSize: number; lineHeight: number } {
+  return { fontSize: ui.editorPrefs.fontSize, lineHeight: ui.editorPrefs.lineHeight }
+}
+
 /** 导出与当前应用主题极性不一致时重渲染 mermaid：
  *  预览里的图是按应用当前主题渲染的（暗色图 = 深色节点 + 浅色文字），直接放进
  *  白底导出页会变成一坨深色块；且 PDF 打印净化（EXPORT_SANITIZE_PRINT）的
@@ -225,7 +230,10 @@ async function loadPdfjs(): Promise<PdfjsModule> {
   return pdfjsMod
 }
 
-/** 把 base64 PDF 渲染成 A4 页面卡片（canvas），宽自适应预览区 */
+/** 把 base64 PDF 渲染成 A4 页面卡片（canvas），宽自适应预览区。
+ *  超采样 2×：按显示宽度 1:1 光栅化时 A4 缩到 ~0.72 倍，字面抗锯齿发糊
+ *  （与 DOM 渲染的 PNG 预览并排对比尤其明显）——位图放大一倍再由 CSS 收回
+ *  显示尺寸，字缘锐度接近矢量 */
 async function renderPdfPreview(b64: string, seq: number): Promise<void> {
   const host = pdfHost.value
   if (!host) return
@@ -238,18 +246,21 @@ async function renderPdfPreview(b64: string, seq: number): Promise<void> {
   const total = doc.numPages
   const count = Math.min(total, PREVIEW_MAX_PAGES)
   const width = Math.max(320, host.clientWidth - 56)
+  const boost = Math.max(window.devicePixelRatio || 1, 2)
   for (let i = 1; i <= count; i++) {
     const page = await doc.getPage(i)
-    const scale = width / page.getViewport({ scale: 1 }).width
+    const scale = (width / page.getViewport({ scale: 1 }).width) * boost
     const viewport = page.getViewport({ scale })
     const canvas = document.createElement('canvas')
     canvas.width = Math.floor(viewport.width)
     canvas.height = Math.floor(viewport.height)
     canvas.className = 'pdf-page'
+    // 位图按 boost 放大，显示尺寸收回 1×（高由宽等比收敛）
+    canvas.style.width = `${width}px`
+    canvas.style.height = 'auto'
     // 量宽发生在对话框转场期间（clientWidth 偏大），转场后可能略超内容区——
     // 行内 max-width 收敛显示尺寸（scoped 样式对 JS 动态节点不生效）
     canvas.style.maxWidth = '100%'
-    canvas.style.height = 'auto'
     host.appendChild(canvas)
     await page.render({ canvas, viewport }).promise
     if (seq !== genSeq) {
@@ -293,7 +304,7 @@ async function regenerate(): Promise<void> {
   const seq = ++genSeq
   generating.value = true
   try {
-    const html = await buildExportHtml(tab.name, body, { forPrint: fmt.value === 'pdf', theme: exportTheme.value, extraCss: await exportExtraCss(fmt.value === 'pdf' ? 'light' : exportTheme.value) })
+    const html = await buildExportHtml(tab.name, body, { forPrint: fmt.value === 'pdf', theme: exportTheme.value, extraCss: await exportExtraCss(fmt.value === 'pdf' ? 'light' : exportTheme.value), ...typographyOpts() })
     if (seq !== genSeq) return
     if (fmt.value === 'pdf') {
       const b64 = await window.api.export.previewPdf(html, {
@@ -393,7 +404,7 @@ async function doExport(): Promise<void> {
   }
   busy.value = true
   try {
-    const html = await buildExportHtml(tab.name, body, { forPrint: fmt.value === 'pdf', theme: exportTheme.value, extraCss: await exportExtraCss(fmt.value === 'pdf' ? 'light' : exportTheme.value) })
+    const html = await buildExportHtml(tab.name, body, { forPrint: fmt.value === 'pdf', theme: exportTheme.value, extraCss: await exportExtraCss(fmt.value === 'pdf' ? 'light' : exportTheme.value), ...typographyOpts() })
     if (fmt.value === 'html') {
       const path = await window.api.dialog.saveFile(`${name}.html`, 'html')
       if (!path) return

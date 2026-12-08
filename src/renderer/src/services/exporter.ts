@@ -132,33 +132,26 @@ const EXPORT_FALLBACK_LAYOUT = `
 `
 
 /* PDF 打印净化：PDF 固定白底，暗色自定义主题的文字色（浅色文字）在白底上
-   不可读——主题 CSS 注入后重申亮色令牌并强制正文/代码/引用的深色，排版
-   （间距/字体/结构）保留主题效果。色相与内置调色板同族（青蓝主色 + 暖纸代码底） */
+   不可读——主题 CSS 注入后强制正文/代码的墨色，排版（间距/字体/结构）与
+   主题色（accent 驱动的引用块/表头淡底/链接）保留主题效果。
+   设计令牌不再在这里自造平行色板（此前 accent/link/blockquote 与亮色令牌
+   各是一套值，PDF 与 PNG 亮色导出同元素两副面孔，实测）——只把纸面令牌
+   （--bg/--surface）钉成白色，其余全部继承 EXPORT_TOKENS_LIGHT */
 const EXPORT_SANITIZE_PRINT = `
 body, .md-preview.export-page { background: #fff !important; }
 .md-preview {
   color: #342e27 !important;
-  --bg: #fff; --surface: #fff; --surface-2: #f7f1e6; --border: #d9d1c2;
-  --text: #342e27; --text-2: #6e6555;
-  --accent: #1f5a68; --accent-strong: #17454f; --accent-soft: rgba(31, 90, 104, 0.1);
-  --mark-bg: rgba(240, 196, 92, 0.34);
-  --alert-note: #3f6a97; --alert-tip: #2c745a; --alert-important: #935c20;
-  --alert-warning: #84630f; --alert-caution: #b2433b;
-  --code-bg: #f8eee0; --code-bar: #efe4d1; --code-fg: #342e27;
-  --code-edge: rgba(52, 46, 39, 0.12);
-  --code-comment: #6f7a72; --code-keyword: #9c4f33; --code-string: #4a7044;
-  --code-number: #8a5d20; --code-title: #2a5f85; --code-attr: #7a5e2b;
-  --code-type: #6a56a0; --code-deletion: #b04540;
-  --inline-code-bg: #e6eeed; --inline-code-fg: #22606e;
+  --bg: #fff; --surface: #fff; --surface-2: #f7eddf;
 }
 .md-preview h1, .md-preview h2, .md-preview h3, .md-preview h4,
 .md-preview h5, .md-preview h6, .md-preview p, .md-preview li,
 .md-preview td, .md-preview th, .md-preview strong, .md-preview em,
-.md-preview del, .md-preview figcaption { color: #342e27 !important; }
-.md-preview a { color: #1f5a68 !important; }
-.md-preview blockquote { color: #4a423a !important; border-left-color: #b9cbc7 !important; }
+.md-preview del, .md-preview blockquote, .md-preview figcaption {
+  color: #342e27 !important;
+}
+/* 链接与预览/PNG 亮色导出同源（preview.css 用 --accent）；墨色文字硬编码兜底 */
+.md-preview a { color: var(--accent) !important; }
 .md-preview pre, .md-preview pre code { color: #342e27 !important; }
-.md-preview table, .md-preview th, .md-preview td { border-color: #d9d1c2 !important; }
 /* 打印净化不覆盖用户显式设置的单元格填充底色、深底白字与文字颜色 */
 .md-preview :is(th, td)[data-cell-bg] {
   background-color: var(--luci-cell-bg) !important;
@@ -173,8 +166,10 @@ body, .md-preview.export-page { background: #fff !important; }
 .md-preview [data-text-color] :is(strong, b, em, i, del, s, u, mark, sub, sup) { color: inherit !important; }
 `
 
-/* 纸面亮色主题的设计令牌（HTML/PNG 导出可选亮暗，PDF 固定亮色白底打印） */
-const EXPORT_TOKENS_LIGHT = `
+/* 纸面亮色主题的设计令牌（HTML/PNG 导出可选亮暗，PDF 固定亮色白底打印）。
+   字号/行距参数化：应用内「设置 → 字号/行距」会写 --preview-font-size/--preview-line-height
+   （ui.applyEditorPrefs），导出写死 16px/1.7 会与编辑器/预览排版不一致（实测） */
+const EXPORT_TOKENS_LIGHT = (fs: number, lh: number) => `
 :root {
   --bg: #faf5ee;
   --surface: #fffef5;
@@ -200,14 +195,14 @@ const EXPORT_TOKENS_LIGHT = `
   --font-ui: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   --font-serif: Georgia, 'Source Serif SC', 'Noto Serif SC', 'Times New Roman', serif;
   --font-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace;
-  --preview-font-size: 16px;
-  --preview-line-height: 1.7;
+  --preview-font-size: ${fs}px;
+  --preview-line-height: ${lh};
 ${CODE_TOKENS_LIGHT}
 }
 `
 
 /* 墨匣暗色主题的设计令牌（暗色导出：深底浅字，代码块同为暗色） */
-const EXPORT_TOKENS_DARK = `
+const EXPORT_TOKENS_DARK = (fs: number, lh: number) => `
 :root {
   --bg: #131a1c;
   --surface: #1a2225;
@@ -232,8 +227,8 @@ const EXPORT_TOKENS_DARK = `
   --font-ui: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   --font-serif: Georgia, 'Source Serif SC', 'Noto Serif SC', 'Times New Roman', serif;
   --font-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace;
-  --preview-font-size: 16px;
-  --preview-line-height: 1.7;
+  --preview-font-size: ${fs}px;
+  --preview-line-height: ${lh};
 ${CODE_TOKENS_DARK}
 }
 `
@@ -282,7 +277,9 @@ const EXPORT_TASK_LIST_FIX = `
   width: 1em;
   height: 1em;
   border: 1.5px solid color-mix(in srgb, var(--text-2) 65%, transparent);
-  border-radius: 4px;
+  /* 圆角随字号密度缩放（4px/15px ≈ 0.267em）：PDF 打印密度 13px 下固定 4px
+     会显得近乎圆形，与编辑器观感脱节（实测） */
+  border-radius: 0.267em;
   background: transparent;
 }
 .md-preview.md-preview span.task-item-checkbox[data-checked='1'] {
@@ -402,6 +399,11 @@ export interface BuildExportOptions {
   theme?: 'light' | 'dark'
   /** 附加 CSS（M3 3.4）：外部主题 + 用户自定义样式，注入在所有内置样式之后 */
   extraCss?: string
+  /** 正文像素字号（设置 → 字号；缺省 16）。应用内 ui.applyEditorPrefs 会把
+      该值写进 --preview-font-size，导出不携带则全文比编辑器大一号（实测） */
+  fontSize?: number
+  /** 正文行距倍数（设置 → 行距；缺省 1.7） */
+  lineHeight?: number
 }
 
 export async function buildExportHtml(
@@ -417,7 +419,9 @@ export async function buildExportHtml(
   /* 打印密度：A4 上 16px 正文太稀，落到 13px / 1.65 行距。
      PDF 固定亮色白底（打印观感），theme 选项仅对 HTML/PNG 生效 */
   const theme = opts.forPrint ? 'light' : opts.theme ?? 'light'
-  const tokens = theme === 'dark' ? EXPORT_TOKENS_DARK : EXPORT_TOKENS_LIGHT
+  const fs = opts.fontSize ?? 16
+  const lh = opts.lineHeight ?? 1.7
+  const tokens = (theme === 'dark' ? EXPORT_TOKENS_DARK : EXPORT_TOKENS_LIGHT)(fs, lh)
   const pageCss = opts.forPrint
     ? `
 html, body { overflow-x: hidden; }
@@ -466,9 +470,6 @@ body { background: var(--bg); padding: 40px 20px 64px; }
 }
 .md-preview { padding: 24px 44px 36px; }
 .md-preview img { cursor: default; }
-.md-preview tr:nth-child(even) td {
-  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
-}
 /* 超宽表格：导出页宽固定，去掉预览的横向滚动与拖拽宽度，自适应换行 */
 .md-preview .md-table-wrap { overflow: visible; max-width: 100%; }
 .md-preview table { width: 100% !important; table-layout: auto !important; }
