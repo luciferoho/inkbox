@@ -31,6 +31,8 @@
   --ok: #3a8a6a;
   /* 高亮（==高亮== / mark）：暖黄荧光笔，与青色选区拉开色相 */
   --mark-bg: rgba(240, 196, 92, 0.34);
+  /* 高亮悬停加深（悬停反馈用，见 preview/wysiwyg 的内置悬停段） */
+  --mark-bg-hover: rgba(240, 196, 92, 0.58);
   /* 任务勾选标记（填色方块上的勾）：亮色白勾 */
   --check-fg: #ffffff;
 
@@ -116,6 +118,7 @@
   --danger: #e2837b;
   --ok: #6fc2a0;
   --mark-bg: rgba(236, 190, 92, 0.22);
+  --mark-bg-hover: rgba(236, 190, 92, 0.4);
   /* 暗色下主色偏亮，勾用近黑的深色 */
   --check-fg: #0f1c1e;
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3), 0 10px 28px rgba(0, 0, 0, 0.26);
