@@ -7,6 +7,12 @@ import { exportExtraCss } from '@/services/appearance'
 import { mdToLaTeX } from '@/services/latex'
 import { mdToOPML } from '@/services/opml'
 import { buildEpubBase64 } from '@/services/epub'
+import {
+  loadMermaid,
+  withMermaidLock,
+  applyMermaidExportConfigInLock,
+  configMermaidFor
+} from '@/services/mermaid'
 import { t } from '@/i18n'
 // pdf.js 按需加载 + 独立 worker 资源（Electron iframe 内嵌 PDF 查看器不可靠，自渲染最稳）
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
@@ -134,7 +140,53 @@ watch(
   }
 )
 
-function activePreviewHtml(): string | null {
+/** 导出极性（PDF 恒亮色；HTML/PNG 跟随所选主题） */
+function exportIsDark(): boolean {
+  return fmt.value !== 'pdf' && exportTheme.value === 'dark'
+}
+
+/** 导出排版偏好（设置 → 字号/行距）：与编辑器/预览同一来源，保证产物排版一致 */
+function typographyOpts(): { fontSize: number; lineHeight: number } {
+  return { fontSize: ui.editorPrefs.fontSize, lineHeight: ui.editorPrefs.lineHeight }
+}
+
+/** 导出与当前应用主题极性不一致时重渲染 mermaid：
+ *  预览里的图是按应用当前主题渲染的（暗色图 = 深色节点 + 浅色文字），直接放进
+ *  白底导出页会变成一坨深色块；且 PDF 打印净化（EXPORT_SANITIZE_PRINT）的
+ *  !important 深色规则会命中 foreignObject 内的 HTML 标签，把浅色文字压成深色，
+ *  整张图糊成黑块（用户实测）。这里按导出极性用 mermaid.render 重出图。 */
+async function renderMermaidForExport(clone: HTMLElement, dark: boolean): Promise<void> {
+  const nodes = [...clone.querySelectorAll<HTMLElement>('.mermaid')]
+  if (!nodes.length) return
+  if ((ui.effectiveTheme === 'dark') === dark) return // 极性一致，直接复用现有 SVG
+  const inst = await loadMermaid(dark)
+  if (!inst) return
+  const jobs: { el: HTMLElement; code: string }[] = []
+  for (const el of nodes) {
+    // 已渲染节点的 textContent 是 SVG 文本，源码在 data-mermaid-src；未渲染的占位
+    // textContent 本身就是源码
+    const code = el.getAttribute('data-mermaid-src') || el.textContent || ''
+    if (code.trim()) jobs.push({ el, code })
+  }
+  if (!jobs.length) return
+  await withMermaidLock(async () => {
+    // 导出专用色板（纯内置、不读应用令牌）：应用当前可能是暗色主题，
+    // themeVars 会把暗色令牌盖到亮色板上，渲染出来仍是暗色图
+    applyMermaidExportConfigInLock(dark)
+    for (let i = 0; i < jobs.length; i++) {
+      try {
+        const { svg } = await inst.render(`luci-export-${Date.now()}-${i}`, jobs[i].code)
+        if (svg && svg.includes('<svg')) jobs[i].el.innerHTML = svg
+      } catch {
+        /* 单图失败：保留原图，不阻断导出 */
+      }
+    }
+  })
+  // 恢复应用当前极性的配置（应用内 DOM 不重画；排串行链避免与渲染轮冲突）
+  configMermaidFor(ui.effectiveTheme === 'dark')
+}
+
+async function activePreviewHtml(): Promise<string | null> {
   const preview = document.querySelector('.md-preview')
   if (!preview || !preview.innerHTML.trim()) return null
   // 剥离预览专用的代码块 chrome（语言标签栏/复制按钮），导出产物保持纯净结构
@@ -151,6 +203,20 @@ function activePreviewHtml(): string | null {
     s.style.removeProperty('table-layout')
     if (!s.getAttribute('style')) s.removeAttribute('style')
   })
+  // 任务复选框：input 在 PDF 打印路径里会被 Chromium 按原生控件绘制（appearance:none
+  // 的自绘方框被丢弃 → 蓝色系统复选框，与主题不符）。导出统一替换成纯 CSS 绘制的
+  // span（data-checked 标记状态），屏幕与打印完全一致
+  clone.querySelectorAll('input.task-item-checkbox').forEach((el) => {
+    const input = el as HTMLInputElement
+    const span = document.createElement('span')
+    span.className = 'task-item-checkbox'
+    span.setAttribute('data-checked', input.checked ? '1' : '0')
+    if (input.getAttribute('type')) span.setAttribute('role', 'img')
+    span.setAttribute('aria-label', input.checked ? 'checked' : 'unchecked')
+    input.replaceWith(span)
+  })
+  // 亮/暗极性不一致时按导出极性重出 mermaid 图
+  await renderMermaidForExport(clone, exportIsDark())
   return clone.innerHTML
 }
 
@@ -164,7 +230,10 @@ async function loadPdfjs(): Promise<PdfjsModule> {
   return pdfjsMod
 }
 
-/** 把 base64 PDF 渲染成 A4 页面卡片（canvas），宽自适应预览区 */
+/** 把 base64 PDF 渲染成 A4 页面卡片（canvas），宽自适应预览区。
+ *  超采样 2×：按显示宽度 1:1 光栅化时 A4 缩到 ~0.72 倍，字面抗锯齿发糊
+ *  （与 DOM 渲染的 PNG 预览并排对比尤其明显）——位图放大一倍再由 CSS 收回
+ *  显示尺寸，字缘锐度接近矢量 */
 async function renderPdfPreview(b64: string, seq: number): Promise<void> {
   const host = pdfHost.value
   if (!host) return
@@ -177,18 +246,21 @@ async function renderPdfPreview(b64: string, seq: number): Promise<void> {
   const total = doc.numPages
   const count = Math.min(total, PREVIEW_MAX_PAGES)
   const width = Math.max(320, host.clientWidth - 56)
+  const boost = Math.max(window.devicePixelRatio || 1, 2)
   for (let i = 1; i <= count; i++) {
     const page = await doc.getPage(i)
-    const scale = width / page.getViewport({ scale: 1 }).width
+    const scale = (width / page.getViewport({ scale: 1 }).width) * boost
     const viewport = page.getViewport({ scale })
     const canvas = document.createElement('canvas')
     canvas.width = Math.floor(viewport.width)
     canvas.height = Math.floor(viewport.height)
     canvas.className = 'pdf-page'
+    // 位图按 boost 放大，显示尺寸收回 1×（高由宽等比收敛）
+    canvas.style.width = `${width}px`
+    canvas.style.height = 'auto'
     // 量宽发生在对话框转场期间（clientWidth 偏大），转场后可能略超内容区——
     // 行内 max-width 收敛显示尺寸（scoped 样式对 JS 动态节点不生效）
     canvas.style.maxWidth = '100%'
-    canvas.style.height = 'auto'
     host.appendChild(canvas)
     await page.render({ canvas, viewport }).promise
     if (seq !== genSeq) {
@@ -224,7 +296,7 @@ async function regenerate(): Promise<void> {
     if (seq === genSeq) generating.value = false
     return
   }
-  const body = activePreviewHtml()
+  const body = await activePreviewHtml()
   if (body === null) {
     previewFailed.value = true
     return
@@ -232,7 +304,7 @@ async function regenerate(): Promise<void> {
   const seq = ++genSeq
   generating.value = true
   try {
-    const html = await buildExportHtml(tab.name, body, { forPrint: fmt.value === 'pdf', theme: exportTheme.value, extraCss: await exportExtraCss(fmt.value === 'pdf' ? 'light' : exportTheme.value) })
+    const html = await buildExportHtml(tab.name, body, { forPrint: fmt.value === 'pdf', theme: exportTheme.value, extraCss: await exportExtraCss(fmt.value === 'pdf' ? 'light' : exportTheme.value), ...typographyOpts() })
     if (seq !== genSeq) return
     if (fmt.value === 'pdf') {
       const b64 = await window.api.export.previewPdf(html, {
@@ -325,14 +397,14 @@ async function doExport(): Promise<void> {
     }
     return
   }
-  const body = activePreviewHtml()
+  const body = await activePreviewHtml()
   if (body === null) {
     ui.showToast(t('export.emptyDoc'))
     return
   }
   busy.value = true
   try {
-    const html = await buildExportHtml(tab.name, body, { forPrint: fmt.value === 'pdf', theme: exportTheme.value, extraCss: await exportExtraCss(fmt.value === 'pdf' ? 'light' : exportTheme.value) })
+    const html = await buildExportHtml(tab.name, body, { forPrint: fmt.value === 'pdf', theme: exportTheme.value, extraCss: await exportExtraCss(fmt.value === 'pdf' ? 'light' : exportTheme.value), ...typographyOpts() })
     if (fmt.value === 'html') {
       const path = await window.api.dialog.saveFile(`${name}.html`, 'html')
       if (!path) return

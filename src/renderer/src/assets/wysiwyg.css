@@ -60,59 +60,83 @@
   margin: 1.6em 0 0.8em;
   padding-bottom: 0.42em;
 }
+/* h1（phycat 母题）：居中标题 + 底部中央短线，悬停短线延展满宽、整题上浮。
+   盒收缩/居中仅内置模式生效（主题模式的 h1 布局交主题自身） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h1 {
+  width: fit-content;
+  margin-inline: auto;
+  text-align: center;
+}
 html:not([data-theme-css]) .wysiwyg-host .luci-prose h1::after {
   content: '';
   position: absolute;
-  left: 0;
-  right: 0;
   bottom: 0;
-  height: 1px;
-  background: linear-gradient(90deg, var(--border) 0 58%, transparent 94%);
-}
-html:not([data-theme-css]) .wysiwyg-host .luci-prose h1::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 2.3em;
-  height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--accent) 0 52%, color-mix(in srgb, var(--accent) 40%, transparent));
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2.4em;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, transparent), color-mix(in srgb, var(--accent) 30%, transparent));
 }
 .wysiwyg-host .luci-prose h2 {
   font-size: 1.45em;
   margin: 1.9em 0 0.7em;
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose h2::before {
-  content: '';
-  display: inline-block;
-  width: 0.38em;
-  height: 0.38em;
-  margin-right: 0.6em;
-  vertical-align: 0.16em;
-  border-radius: 22%;
-  background: var(--accent);
-  transform: rotate(45deg);
+/* h2「胶囊卡片」（phycat 卡片语言纸面版）：盒收缩包住文字、圆角淡底 + 顶部细线 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h2 {
+  width: fit-content;
+  padding: 0.12em 0.55em;
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .wysiwyg-host .luci-prose h3 {
   font-size: 1.22em;
   margin: 1.65em 0 0.55em;
 }
+/* h3「推进竖条」（phycat 同款形态）：左侧实色圆头短柱，悬停文字推进、柱缩短 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h3 {
+  position: relative;
+  padding-left: 0.62em;
+}
 html:not([data-theme-css]) .wysiwyg-host .luci-prose h3::before {
   content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0.22em;
+  height: 0.95em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 75%, transparent);
+}
+/* h4「实心圆」（phycat 圆点对·实）：加大到可感知的尺寸 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h4::before {
+  content: '';
   display: inline-block;
-  box-sizing: border-box;
-  width: 0.36em;
-  height: 0.36em;
-  margin-right: 0.8em;
-  vertical-align: 0.17em;
-  border: 1.5px solid color-mix(in srgb, var(--accent) 80%, transparent);
-  border-radius: 22%;
-  transform: rotate(45deg);
+  width: 0.3em;
+  height: 0.3em;
+  margin-right: 0.62em;
+  vertical-align: 0.12em;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 65%, transparent);
 }
 .wysiwyg-host .luci-prose h4 {
   font-size: 1.06em;
   margin: 1.4em 0 0.5em;
+}
+/* h5「空心圆」（phycat 圆点对·空）：细描边圆环，与 h4 实心成对 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h5::before {
+  content: '';
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.3em;
+  height: 0.3em;
+  margin-right: 0.62em;
+  vertical-align: 0.12em;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  border-radius: 50%;
+  background: transparent;
 }
 .wysiwyg-host .luci-prose h5 {
   font-size: 0.98em;
@@ -126,6 +150,17 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose h3::before {
   color: var(--text-2);
   letter-spacing: 0.02em;
   margin: 1.2em 0 0.4em;
+}
+/* h6「短横」（phycat "-" 的绘制版）：一道小横杠收尾 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h6::before {
+  content: '';
+  display: inline-block;
+  width: 0.42em;
+  height: 1.5px;
+  margin-right: 0.55em;
+  vertical-align: 0.2em;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
 /* 链接：真下划线（跨行逐行续画），淡青线，悬停转实 */
@@ -428,9 +463,13 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote:not(.md-alert) {
   margin: 1.2em 0;
   padding: 0.72em 1.15em 0.72em 2.2em;
   border: none;
-  border-left: 3px solid color-mix(in srgb, var(--accent) 70%, transparent);
-  border-radius: 0 10px 10px 0;
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border-radius: 10px;
+  /* 高亮修饰不带任何边框/色条（用户定稿）：只留洇墨底（顶部较实的淡青，
+     向下微微减淡）+ 悬挂引号，靠底色与引号识别引用。md-alert 提示块自有
+     语义色，:not 已排除 */
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--accent) 14%, transparent) 0%, color-mix(in srgb, var(--accent) 10%, transparent) 55%, color-mix(in srgb, var(--accent) 2%, transparent) 100%);
+  background-color: transparent;
+  transition: background-color 0.25s ease, transform 0.28s cubic-bezier(0.34, 1.3, 0.64, 1);
   color: var(--text);
 }
 html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote::before {
@@ -453,10 +492,10 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote::before {
 }
 html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote blockquote:not(.md-alert) {
   margin: 0.6em 0;
-  padding: 0.55em 1em 0.55em 1.1em;
-  border-left-width: 2px;
-  border-radius: 0 8px 8px 0;
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  padding: 0.55em 1em 0.55em 1.7em;
+  border-radius: 8px;
+  /* 嵌套引用：同款洇墨底（无边框设计），靠缩进区分层级 */
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--accent) 14%, transparent) 0%, color-mix(in srgb, var(--accent) 10%, transparent) 55%, color-mix(in srgb, var(--accent) 2%, transparent) 100%);
 }
 html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote blockquote:not(.md-alert)::before {
   content: none;
@@ -536,6 +575,57 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote.md-alert::before
   margin: 0;
 }
 
+/* 合并单元格表：milkdown 内置 .ProseMirror table 是 table-layout:fixed，配合
+   项目的 width:max-content，两格并一格后的长文本（17 字）会把列首选宽撑到
+   400px+、整表超宽横向滚动。合并表退回常规布局——吃满内容列宽、列按内容
+   比例分配、文本正常换行，绝不撑破内容列（width:auto 仍会按内容最宽溢出，
+   必须 width:100% 钳住）。
+   注意标记落在外壳上：表格由 pm-table-view 的 nodeView 接管，node decoration
+   的 attrs 应用在 nodeView.dom（.luci-table-wrap）而不是内层 <table>。
+   data-has-merge 由 createTableMergeMarkerPlugin（wysiwyg-table-merge.ts）标记 */
+.wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] > table {
+  width: 100%;
+  max-width: 100%;
+  table-layout: auto;
+}
+
+/* 合并表的外框与圆角交给外壳（矩形完整）：表格子元素的 :last-child 判定在
+   rowspan/colspan 下会错位——右下圆角跑到倒数第二列、右侧/底部边框在覆盖
+   区域断开（实测）。外壳画整框 + 圆角 + overflow hidden 裁边，内部单元格只
+   保留右/底发丝内线（上面已把外缘加粗/圆角规则对合并表门控排除） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] {
+  border: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
+  border-radius: 8px;
+  overflow: hidden;
+}
+/* 主题模式：主题的框线同样按矩形假设画在单元格上，合并表覆盖区域无边可用
+   （用户反馈 phycat 边框缺失）→ 外壳补一圈兜底。
+   颜色不能用 --border（应用框架发丝线，如 phycat 的 #1f2233 与深底几乎同色、
+   看不出边框）：用正文色的低透明度，贴近主题表格线的观感（phycat 实测其表格
+   线是 5% 白，正文色 8% 混合与之接近；浅色主题同样自适应） */
+html[data-theme-css] .wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] {
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  overflow: hidden;
+}
+
+/* 主题模式补回行末格的右边框：Typora 主题普遍给「每行最后一格」去掉 border-right
+   （右缘线交给外框画）。合并表某行的最后一格若不在表格最右列（右侧列被合并格
+   覆盖），那条被去掉的右线就成了合并格的左侧边框缺口——用户实测红框位置
+   （适合场景列的跨行格，左邻是最后一行末格 ⭐⭐⭐，br=0）。补回后合并格
+   左侧完整；真正的表格右缘多出 1px 内线，与外壳外框颜色一致可接受 */
+html[data-theme-css] .wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] tr > td:last-child,
+html[data-theme-css] .wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] tr > th:last-child {
+  border-right: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* 跨行合并格内容垂直居中：合并格跨两行、内容却顶部对齐时，覆盖行只剩一块
+   空白，看起来像"缺了一格"（用户实测反馈）。居中后内容落在跨行高度中部，
+   视觉上是一个完整的大格。rowspan 属性由 prosemirror-tables 写到 td/th 上 */
+.wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] td[rowspan]:not([rowspan='1']),
+.wysiwyg-host .luci-prose .luci-table-wrap[data-has-merge] th[rowspan]:not([rowspan='1']) {
+  vertical-align: middle;
+}
+
 html:not([data-theme-css]) .wysiwyg-host .luci-prose th,
 html:not([data-theme-css]) .wysiwyg-host .luci-prose td {
   border: 0;
@@ -550,32 +640,32 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose td {
   /* 与主题模式一致的列下限：auto 布局会把可断行列压成一字宽 */
   min-width: 4em;
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > th,
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > td {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > th,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > td {
   border-top: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > th:first-child,
-html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > td:first-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) tr > th:first-child,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) tr > td:first-child {
   border-left: 1px solid color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:last-child > th,
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:last-child > td {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > th,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > td {
   border-bottom-color: color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > th:last-child,
-html:not([data-theme-css]) .wysiwyg-host .luci-prose tr > td:last-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) tr > th:last-child,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) tr > td:last-child {
   border-right-color: color-mix(in srgb, var(--text-2) 52%, var(--bg));
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > :first-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > :first-child {
   border-top-left-radius: 8px;
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :first-child > tr:first-child > :last-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :first-child > tr:first-child > :last-child {
   border-top-right-radius: 8px;
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:last-child > :first-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > :first-child {
   border-bottom-left-radius: 8px;
 }
-html:not([data-theme-css]) .wysiwyg-host .luci-prose table > :last-child > tr:last-child > :last-child {
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap:not([data-has-merge]) > table > :last-child > tr:last-child > :last-child {
   border-bottom-right-radius: 8px;
 }
 
@@ -1139,33 +1229,29 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose .fm-block {
 
 html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc {
   margin: 1.4em 0;
-  padding: 0.9em 1.2em;
+  padding: 1em 1.2em;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: none;
+  /* phycat 母题：两角淡青晕（radial 4-5%，玻璃卡语言的纸面版，克制到若有似无） */
+  background-image:
+    radial-gradient(circle at 0 0, color-mix(in srgb, var(--accent) 5%, transparent), transparent 42%),
+    radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 42%);
   font-size: 0.93em;
 }
 
+/* 目录题头（phycat 招牌）：居中「目 录」+ 字距 + 底部虚线分隔，替代原左对齐小字 */
 html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc-title {
   display: block;
-  margin: 0 0 0.6em;
-  font-size: 0.74em;
-  font-weight: 600;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--text-2);
-}
-/* 题头前一枚实心菱珠：与二级标题同款符号 */
-html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc-title::before {
-  content: '';
-  display: inline-block;
-  width: 0.42em;
-  height: 0.42em;
-  margin-right: 0.75em;
-  vertical-align: 0.12em;
-  border-radius: 22%;
-  background: var(--accent);
-  transform: rotate(45deg);
+  margin: 0 0 0.7em;
+  padding-bottom: 0.45em;
+  border-bottom: 1px dashed color-mix(in srgb, var(--accent) 32%, transparent);
+  font-size: 1.02em;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  text-indent: 0.35em;
+  text-align: center;
+  color: var(--accent);
 }
 
 .wysiwyg-host .luci-prose .luci-toc ul {
@@ -1189,16 +1275,33 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc-title::before {
   margin-left: 0;
 }
 .wysiwyg-host .luci-prose .luci-toc :where(.md-toc-h3) {
-  margin-left: 1.2em;
+  margin-left: 1.5em;
 }
 .wysiwyg-host .luci-prose .luci-toc :where(.md-toc-h4) {
-  margin-left: 2.4em;
+  margin-left: 3em;
 }
 .wysiwyg-host .luci-prose .luci-toc :where(.md-toc-h5) {
-  margin-left: 3.6em;
+  margin-left: 4.5em;
 }
 .wysiwyg-host .luci-prose .luci-toc :where(.md-toc-h6) {
-  margin-left: 4.8em;
+  margin-left: 6em;
+}
+/* phycat 母题的层级渐淡：H1 条目加粗顶格，层级越深越轻（仅内置模式） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc :where(.md-toc-h1) {
+  margin-top: 0.35em;
+  font-weight: 600;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc :where(.md-toc-h3) {
+  opacity: 0.95;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc :where(.md-toc-h4) {
+  opacity: 0.88;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc :where(.md-toc-h5) {
+  opacity: 0.8;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc :where(.md-toc-h6) {
+  opacity: 0.72;
 }
 
 .wysiwyg-host .luci-prose .luci-toc a {
@@ -1719,4 +1822,278 @@ html[data-theme-css] .luci-tbl-handle:hover {
   background: var(--accent-soft) !important;
   border-color: var(--accent-strong) !important;
   color: var(--accent-strong, var(--accent)) !important;
+}
+
+/* ---------- 内置悬停反馈（参照 phycat 的交互语言，纸面化打磨 v3）----------
+   phycat 用霓虹辉光做悬停，墨匣纸面取其动效骨架：悬停要有「动起来」的生命感——
+   缝线流动（keyframes 循环）、回弹缓动（back-out 过冲）、元素本体微缩放/上浮。
+   视觉仍是纸面语汇（淡青、马克笔、釉珠），全部作用在纯绘制层（background /
+   text-decoration / box-shadow / transform / color / animation），零布局位移。
+   全部规则 html:not([data-theme-css]) 门控：套主题时悬停表现完全交主题自身，
+   两者不叠加。悬停是交互态，导出（PNG/PDF 静态快照）不承载，exporter 无需同步。 */
+
+/* 斜体悬停的缝线流动（phycat stitchFlow 的纸面版）：位移 = 周期，循环无缝 */
+@keyframes luci-em-flow {
+  from { background-position-x: 0; }
+  to { background-position-x: 6px; }
+}
+
+/* 表格：行悬停淡青底；格悬停底色加深 + inset 细环（phycat 标志反馈的纸面版）；
+   表头格悬停淡底加深。填充色格的底色由 data-cell-bg !important 保留，环照常给反馈 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose table th,
+html:not([data-theme-css]) .wysiwyg-host .luci-prose table td {
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose table tr:hover > td {
+  background-color: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose table th:hover {
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose table td:hover {
+  background-color: color-mix(in srgb, var(--accent) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* 粗体：马克笔从左擦入一道淡青底条，back-out 缓动让擦入过冲回弹（跨行 clone
+   逐行擦入）；同时文字沉入深青。纯 background 绘制，不占布局 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose :is(strong, b) {
+  background-image: linear-gradient(color-mix(in srgb, var(--accent) 27%, transparent),
+                                     color-mix(in srgb, var(--accent) 27%, transparent));
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 0% 0.27em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: color 0.18s ease, background-size 0.3s cubic-bezier(0.34, 1.35, 0.64, 1);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose :is(strong, b):hover {
+  color: var(--accent-strong);
+  background-size: 100% 0.27em;
+}
+
+/* 斜体：悬停亮起青色缝线并持续流动（animation 循环，phycat 的「动起来」），
+   文字转青；resting 干净无装饰 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose :is(em, i) {
+  transition: color 0.18s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose :is(em, i):hover {
+  color: var(--accent);
+  background-image: linear-gradient(-45deg, transparent 35%, color-mix(in srgb, var(--accent) 48%, transparent) 35%,
+                                     color-mix(in srgb, var(--accent) 48%, transparent) 65%, transparent 65%);
+  background-size: 6px 2px;
+  background-repeat: repeat-x;
+  background-position: 0 100%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  animation: luci-em-flow 0.5s linear infinite;
+}
+
+/* 删除：转警示色 + 删除线增厚（线宽是绘制层） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose :is(del, s) {
+  text-decoration-thickness: 1px;
+  transition: color 0.18s ease, text-decoration-color 0.18s ease, text-decoration-thickness 0.18s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose :is(del, s):hover {
+  color: var(--danger);
+  text-decoration-color: color-mix(in srgb, var(--danger) 70%, transparent);
+  text-decoration-thickness: 2px;
+}
+
+/* 行内代码：底色/字色向主色深一档 + 弹起放大（phycat 同款 back-out 曲线的
+   纸面版），一层淡青软影垫住（围栏内 code 由下一条抵消，维持素底） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose code {
+  transition: background-color 0.15s ease, color 0.15s ease,
+              transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose code:hover {
+  background-color: color-mix(in srgb, var(--accent) 14%, var(--inline-code-bg));
+  color: var(--accent-strong);
+  transform: scale(1.04);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose pre code:hover {
+  background: none;
+  color: inherit;
+  transform: none;
+  box-shadow: none;
+}
+
+/* 键帽：悬停下压 1px（transform 不动布局），回弹缓动模拟机械轴按压 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose kbd {
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose kbd:hover {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--text-2) 40%, transparent);
+}
+
+/* 高亮：悬停荧光笔加深（--mark-bg-hover 随亮/暗主题在 base.css 定义） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose mark {
+  transition: background-color 0.15s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose mark:hover {
+  background-color: var(--mark-bg-hover);
+}
+
+/* 引用块悬停：洇墨底平滑加浓（hover 抬的是可过渡的 background-color，叠在
+   底纹下方，避免渐变整栈瞬跳）+ 整体微缩放（phycat 同款 1.01）+ 悬挂引号
+   弹性放大。无边框设计，不加任何色条 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote:not(.md-alert)::before {
+  transition: color 0.2s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote:not(.md-alert):hover {
+  background-color: color-mix(in srgb, var(--accent) 6%, transparent);
+  transform: scale(1.01);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose blockquote:not(.md-alert):hover::before {
+  color: var(--accent);
+  transform: scale(1.14);
+}
+
+/* 分割线：悬停线体染青、菱珠转实并弹性放大（旋转保留） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-hr:hover hr {
+  background: linear-gradient(
+    90deg,
+    transparent 0,
+    color-mix(in srgb, var(--accent) 38%, var(--border)) 12%,
+    color-mix(in srgb, var(--accent) 38%, var(--border)) calc(50% - 20px),
+    transparent calc(50% - 11px),
+    transparent calc(50% + 11px),
+    color-mix(in srgb, var(--accent) 38%, var(--border)) calc(50% + 20px),
+    color-mix(in srgb, var(--accent) 38%, var(--border)) 88%,
+    transparent 100%
+  );
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose hr::after {
+  transition: background-color 0.2s ease, transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-hr:hover hr::after {
+  background: var(--accent);
+  transform: rotate(45deg) scale(1.3);
+}
+
+/* 标题（phycat 母题：本体推进位移 + 修饰物变形 + 变色，位移全部走 transform
+   零布局位移）——h1 上浮且底线从中央延展满宽；h2 胶囊上浮 + 底加深 + 淡青影；
+   h3 文字推进、竖条缩短变实；h4/h5 圆点放大；h6 短横拉长 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose :is(h1, h2, h3, h4, h5, h6) {
+  transition: color 0.18s ease, transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
+              background-color 0.25s ease, box-shadow 0.25s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose :is(h1, h2, h3, h4, h5, h6):hover {
+  color: var(--accent-strong);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h1:hover {
+  transform: translateY(-2px);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h1::after {
+  transition: width 0.45s cubic-bezier(0.25, 0.8, 0.25, 1), background 0.3s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h1:hover::after {
+  width: 100%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 85%, transparent), color-mix(in srgb, var(--accent) 45%, transparent));
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h2:hover {
+  transform: translateY(-1px);
+  background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h3:hover {
+  transform: translateX(4px);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h3::before {
+  transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), background-color 0.2s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h3:hover::before {
+  transform: translateY(-50%) scaleY(0.6);
+  background-color: var(--accent);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose :is(h4, h5, h6):hover {
+  transform: translateX(4px);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h4::before {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h4:hover::before {
+  transform: scale(1.2);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h5::before {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h5:hover::before {
+  transform: scale(1.2);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h6::before {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose h6:hover::before {
+  transform: scaleX(1.5);
+}
+
+/* 围栏代码块：悬停描边染青（信息带/语言栏不动） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose pre {
+  transition: box-shadow 0.2s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose pre:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--code-edge));
+}
+
+/* 图片：青晕浮起 + 轻微上浮（1px 位移，不缩放——缩放会跟选中框/尺寸手柄打架；
+   ProseMirror-separator 是 PM 边界标记） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose img:not(.img-broken):not(.ProseMirror-separator) {
+  transition: box-shadow 0.2s ease, filter 0.2s ease,
+              transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose img:not(.img-broken):not(.ProseMirror-separator):hover {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--border) 85%, transparent),
+              0 0 0 5px color-mix(in srgb, var(--accent) 20%, transparent),
+              var(--shadow-card);
+  filter: brightness(1.06) saturate(1.04);
+  transform: translateY(-1px);
+}
+
+/* ---------- 目录 / 提示块 / 元信息卡（phycat 交互母题：卡片上浮、条目推进）---------- */
+
+/* 目录卡：悬停上浮 + 边框染青 + 卡影 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc {
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: var(--shadow-card);
+}
+/* 目录条目：圆角淡底行，悬停推进 + 变亮（padding 是静态底形，位移走 transform） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc li {
+  border-radius: 8px;
+  padding: 0.1em 0.55em;
+  line-height: 1.8;
+  transition: background-color 0.15s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc li:hover {
+  background-color: color-mix(in srgb, var(--accent) 6%, transparent);
+  transform: translateX(3px);
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-toc li:hover a {
+  color: var(--accent);
+}
+
+/* 提示块（md-alert）：悬停上浮 + 语义色底加深 + 同色影（[!NOTE] 等 --al 五色自适应） */
+html:not([data-theme-css]) .wysiwyg-host .md-alert {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, background-color 0.25s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .md-alert:hover {
+  transform: translateY(-2px);
+  background-color: color-mix(in srgb, var(--al) 12%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--al) 16%, transparent);
+}
+
+/* 元信息卡（front matter）：虚线边悬停转实染青 + 轻上浮 */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .fm-block {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+}
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .fm-block:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: var(--shadow-card);
 }

@@ -132,33 +132,26 @@ const EXPORT_FALLBACK_LAYOUT = `
 `
 
 /* PDF 打印净化：PDF 固定白底，暗色自定义主题的文字色（浅色文字）在白底上
-   不可读——主题 CSS 注入后重申亮色令牌并强制正文/代码/引用的深色，排版
-   （间距/字体/结构）保留主题效果。色相与内置调色板同族（青蓝主色 + 暖纸代码底） */
+   不可读——主题 CSS 注入后强制正文/代码的墨色，排版（间距/字体/结构）与
+   主题色（accent 驱动的引用块/表头淡底/链接）保留主题效果。
+   设计令牌不再在这里自造平行色板（此前 accent/link/blockquote 与亮色令牌
+   各是一套值，PDF 与 PNG 亮色导出同元素两副面孔，实测）——只把纸面令牌
+   （--bg/--surface）钉成白色，其余全部继承 EXPORT_TOKENS_LIGHT */
 const EXPORT_SANITIZE_PRINT = `
 body, .md-preview.export-page { background: #fff !important; }
 .md-preview {
   color: #342e27 !important;
-  --bg: #fff; --surface: #fff; --surface-2: #f7f1e6; --border: #d9d1c2;
-  --text: #342e27; --text-2: #6e6555;
-  --accent: #1f5a68; --accent-strong: #17454f; --accent-soft: rgba(31, 90, 104, 0.1);
-  --mark-bg: rgba(240, 196, 92, 0.34);
-  --alert-note: #3f6a97; --alert-tip: #2c745a; --alert-important: #935c20;
-  --alert-warning: #84630f; --alert-caution: #b2433b;
-  --code-bg: #f8eee0; --code-bar: #efe4d1; --code-fg: #342e27;
-  --code-edge: rgba(52, 46, 39, 0.12);
-  --code-comment: #6f7a72; --code-keyword: #9c4f33; --code-string: #4a7044;
-  --code-number: #8a5d20; --code-title: #2a5f85; --code-attr: #7a5e2b;
-  --code-type: #6a56a0; --code-deletion: #b04540;
-  --inline-code-bg: #e6eeed; --inline-code-fg: #22606e;
+  --bg: #fff; --surface: #fff; --surface-2: #f7eddf;
 }
 .md-preview h1, .md-preview h2, .md-preview h3, .md-preview h4,
 .md-preview h5, .md-preview h6, .md-preview p, .md-preview li,
 .md-preview td, .md-preview th, .md-preview strong, .md-preview em,
-.md-preview del, .md-preview figcaption { color: #342e27 !important; }
-.md-preview a { color: #1f5a68 !important; }
-.md-preview blockquote { color: #4a423a !important; border-left-color: #b9cbc7 !important; }
+.md-preview del, .md-preview blockquote, .md-preview figcaption {
+  color: #342e27 !important;
+}
+/* 链接与预览/PNG 亮色导出同源（preview.css 用 --accent）；墨色文字硬编码兜底 */
+.md-preview a { color: var(--accent) !important; }
 .md-preview pre, .md-preview pre code { color: #342e27 !important; }
-.md-preview table, .md-preview th, .md-preview td { border-color: #d9d1c2 !important; }
 /* 打印净化不覆盖用户显式设置的单元格填充底色、深底白字与文字颜色 */
 .md-preview :is(th, td)[data-cell-bg] {
   background-color: var(--luci-cell-bg) !important;
@@ -173,8 +166,10 @@ body, .md-preview.export-page { background: #fff !important; }
 .md-preview [data-text-color] :is(strong, b, em, i, del, s, u, mark, sub, sup) { color: inherit !important; }
 `
 
-/* 纸面亮色主题的设计令牌（HTML/PNG 导出可选亮暗，PDF 固定亮色白底打印） */
-const EXPORT_TOKENS_LIGHT = `
+/* 纸面亮色主题的设计令牌（HTML/PNG 导出可选亮暗，PDF 固定亮色白底打印）。
+   字号/行距参数化：应用内「设置 → 字号/行距」会写 --preview-font-size/--preview-line-height
+   （ui.applyEditorPrefs），导出写死 16px/1.7 会与编辑器/预览排版不一致（实测） */
+const EXPORT_TOKENS_LIGHT = (fs: number, lh: number) => `
 :root {
   --bg: #faf5ee;
   --surface: #fffef5;
@@ -192,19 +187,22 @@ const EXPORT_TOKENS_LIGHT = `
   --inline-code-bg: #e6eeed;
   --inline-code-fg: #22606e;
   --inline-code-border: transparent;
+  /* 任务复选框的勾色：preview.css 自绘勾用 var(--check-fg)，导出页缺失该变量时
+     边框色无效、勾不可见，勾选态退化成纯色块（导出实测） */
+  --check-fg: #ffffff;
   --export-shadow: 0 1px 3px rgba(64, 48, 38, 0.05), 0 16px 44px rgba(64, 48, 38, 0.06);
   --radius-m: 10px;
   --font-ui: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   --font-serif: Georgia, 'Source Serif SC', 'Noto Serif SC', 'Times New Roman', serif;
   --font-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace;
-  --preview-font-size: 16px;
-  --preview-line-height: 1.7;
+  --preview-font-size: ${fs}px;
+  --preview-line-height: ${lh};
 ${CODE_TOKENS_LIGHT}
 }
 `
 
 /* 墨匣暗色主题的设计令牌（暗色导出：深底浅字，代码块同为暗色） */
-const EXPORT_TOKENS_DARK = `
+const EXPORT_TOKENS_DARK = (fs: number, lh: number) => `
 :root {
   --bg: #131a1c;
   --surface: #1a2225;
@@ -222,13 +220,15 @@ const EXPORT_TOKENS_DARK = `
   --inline-code-bg: #243033;
   --inline-code-fg: #9fd6df;
   --inline-code-border: transparent;
+  /* 勾色同亮色块：暗色 checked 背景是亮 accent，勾用深色（与 base.css 暗色一致） */
+  --check-fg: #0f1c1e;
   --export-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 16px 44px rgba(0, 0, 0, 0.42);
   --radius-m: 10px;
   --font-ui: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   --font-serif: Georgia, 'Source Serif SC', 'Noto Serif SC', 'Times New Roman', serif;
   --font-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace;
-  --preview-font-size: 16px;
-  --preview-line-height: 1.7;
+  --preview-font-size: ${fs}px;
+  --preview-line-height: ${lh};
 ${CODE_TOKENS_DARK}
 }
 `
@@ -257,12 +257,56 @@ const EXPORT_TASK_LIST_FIX = `
   padding-left: 1.7em !important;
   text-indent: 0 !important;
 }
-.md-preview.md-preview li.task-list-item > input.task-item-checkbox,
-.md-preview.md-preview li[data-item-type='task'] > input.task-item-checkbox {
+.md-preview.md-preview li.task-list-item .task-item-checkbox:is(input, span),
+.md-preview.md-preview li[data-item-type='task'] .task-item-checkbox:is(input, span) {
+  /* 注意：实际结构是 li > p > input（任务项段落包裹），不能用直接子选择器；
+     position: absolute 相对 li（下面的 FIX 给 li 设了 position: relative） */
   position: absolute;
   left: 0;
-  top: 0.32em;
+  /* 与 preview.css 应用内定位一致：行高一半处再上移自身一半 = 与首行文字垂直居中。
+     （写成 top:0.32em 会与继承的 translate:-50% 双重扣减，框整体偏上） */
+  top: 0.5lh;
+  translate: 0 -50%;
   margin: 0 !important;
+}
+/* span 替换版（PDF 打印路径不能用 input 自绘）：纯 CSS 方框 + 勾，
+   与 preview.css 内置自绘同款观感，随导出令牌配色 */
+.md-preview.md-preview span.task-item-checkbox {
+  display: block;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  border: 1.5px solid color-mix(in srgb, var(--text-2) 65%, transparent);
+  /* 圆角随字号密度缩放（4px/15px ≈ 0.267em）：PDF 打印密度 13px 下固定 4px
+     会显得近乎圆形，与编辑器观感脱节（实测） */
+  border-radius: 0.267em;
+  background: transparent;
+}
+.md-preview.md-preview span.task-item-checkbox[data-checked='1'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  /* PDF 打印默认省略背景色（economy）：不强制 exact 时勾选态只剩边框（空心框） */
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.md-preview.md-preview span.task-item-checkbox[data-checked='1']::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 0.3em;
+  height: 0.52em;
+  margin: -0.28em 0 0 -0.16em;
+  border: solid var(--check-fg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  /* preview.css 的基础 ::after 规则带 opacity:0（勾默认隐藏、:checked 才显示）；
+     这里必须显式置 1，否则 css 里勾形存在但全透明 */
+  opacity: 1;
+}
+/* 已完成项文字转次要色（与 preview.css 的 input:checked 版对齐；span 版用 :has） */
+.md-preview.md-preview li.task-list-item:has(span.task-item-checkbox[data-checked='1']) > p {
+  color: var(--text-2);
 }
 `
 
@@ -355,6 +399,11 @@ export interface BuildExportOptions {
   theme?: 'light' | 'dark'
   /** 附加 CSS（M3 3.4）：外部主题 + 用户自定义样式，注入在所有内置样式之后 */
   extraCss?: string
+  /** 正文像素字号（设置 → 字号；缺省 16）。应用内 ui.applyEditorPrefs 会把
+      该值写进 --preview-font-size，导出不携带则全文比编辑器大一号（实测） */
+  fontSize?: number
+  /** 正文行距倍数（设置 → 行距；缺省 1.7） */
+  lineHeight?: number
 }
 
 export async function buildExportHtml(
@@ -370,7 +419,9 @@ export async function buildExportHtml(
   /* 打印密度：A4 上 16px 正文太稀，落到 13px / 1.65 行距。
      PDF 固定亮色白底（打印观感），theme 选项仅对 HTML/PNG 生效 */
   const theme = opts.forPrint ? 'light' : opts.theme ?? 'light'
-  const tokens = theme === 'dark' ? EXPORT_TOKENS_DARK : EXPORT_TOKENS_LIGHT
+  const fs = opts.fontSize ?? 16
+  const lh = opts.lineHeight ?? 1.7
+  const tokens = (theme === 'dark' ? EXPORT_TOKENS_DARK : EXPORT_TOKENS_LIGHT)(fs, lh)
   const pageCss = opts.forPrint
     ? `
 html, body { overflow-x: hidden; }
@@ -419,9 +470,6 @@ body { background: var(--bg); padding: 40px 20px 64px; }
 }
 .md-preview { padding: 24px 44px 36px; }
 .md-preview img { cursor: default; }
-.md-preview tr:nth-child(even) td {
-  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
-}
 /* 超宽表格：导出页宽固定，去掉预览的横向滚动与拖拽宽度，自适应换行 */
 .md-preview .md-table-wrap { overflow: visible; max-width: 100%; }
 .md-preview table { width: 100% !important; table-layout: auto !important; }
@@ -448,6 +496,16 @@ body { background: var(--bg); padding: 40px 20px 64px; }
 }
 .md-preview pre::-webkit-scrollbar-corner,
 .md-preview .md-table-wrap::-webkit-scrollbar-corner { background: transparent; }
+/* 整页滚动条（导出对话框 iframe 预览里会露出一条默认亮色白条，暗色页面上很刺眼）：
+   跟随主题令牌着色。导出产物（PNG/PDF）按整页截图/打印，不受影响 */
+html { scrollbar-width: thin; scrollbar-color: ${theme === 'dark' ? '#5c564e' : '#c9c2b8'} ${theme === 'dark' ? '#131a1c' : '#faf5ee'}; }
+html::-webkit-scrollbar { width: 10px; height: 10px; }
+html::-webkit-scrollbar-track { background: ${theme === 'dark' ? '#131a1c' : '#faf5ee'}; }
+html::-webkit-scrollbar-thumb {
+  background: ${theme === 'dark' ? '#5c564e' : '#c9c2b8'};
+  border-radius: 5px;
+}
+html::-webkit-scrollbar-corner { background: ${theme === 'dark' ? '#131a1c' : '#faf5ee'}; }
 `
 
   /* 关键：容器必须带 .md-preview，preview.css 的全部排版规则以它为前缀。

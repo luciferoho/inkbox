@@ -8,6 +8,7 @@ import {
   parseColorOpenTag,
   stripCellInlineMarkup
 } from './color-palette'
+import { tableHasMergedCells } from './wysiwyg-table-merge'
 
 /**
  * 表格序号列自动识别与重排（即显 PM / 源码 CM 双端共用）：
@@ -165,6 +166,8 @@ export function renumberSourceColumn(lines: string[], col: number): boolean {
 /** 在变更前识别 PM 表格的序号列 */
 export function detectPmSerialColumns(table: PMNode): Map<number, SerialColSpec> {
   if (table.type.name !== 'table' || table.childCount < 1) return new Map()
+  // 含合并格的表跳过：按子节点下标摆列的模型在合并表上得到的是错位噪声
+  if (tableHasMergedCells(table)) return new Map()
   const headerRow = table.child(0)
   const headers: string[] = []
   headerRow.forEach((cell) => headers.push(cell.textContent.trim()))
@@ -225,6 +228,7 @@ export function applyPmSerialRenumber(
 export function renumberPmColumn(view: EditorView, tablePos: number, col: number): boolean {
   const table = view.state.doc.nodeAt(tablePos)
   if (!table || table.type.name !== 'table' || table.childCount < 2) return false
+  if (tableHasMergedCells(table)) return false
   const tr = view.state.tr
   const changed = applyPmSerialRenumber(tr, tablePos, new Map([[col, { start: 1, pad: 0 }]]))
   if (!changed) return false
@@ -243,6 +247,8 @@ function makeCell(schema: Schema, isHeader: boolean, text: string): PMNode {
 export function insertPmSerialColumn(view: EditorView, tablePos: number): boolean {
   const table = view.state.doc.nodeAt(tablePos)
   if (!table || table.type.name !== 'table' || table.childCount < 1) return false
+  // 合并表插列会把新列塞进每行开头、覆盖格错位——禁用
+  if (tableHasMergedCells(table)) return false
   const schema = view.state.schema
   const headerText = defaultSerialHeader()
   const newRows: PMNode[] = []

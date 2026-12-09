@@ -41,6 +41,7 @@ import 'katex/dist/katex.min.css'
 import { t } from '@/i18n'
 import { applyCopiedFeedback, COPY_ICON, writeClipboard } from '@/editor/code-copy'
 import { colorTone, parseCellBgComment, parseColorOpenTag } from '@/editor/color-palette'
+import { parseSpanComment } from '@/editor/table-span'
 
 for (const [name, lang] of Object.entries({
   bash,
@@ -130,9 +131,14 @@ export function setTypographer(enabled: boolean): void {
 }
 
 /* 表格外套横向滚动容器：窄窗口/超宽表格不压扁内容，改为容器内横向滚动；
-   列宽拖拽（2.2）注入的固定 px 宽度也由该容器承接溢出 */
-md.renderer.rules.table_open = (tokens, idx, options, _env, self) =>
-  `<div class="md-table-wrap">${self.renderToken(tokens, idx, options)}`
+   列宽拖拽（2.2）注入的固定 px 宽度也由该容器承接溢出。
+   合并单元格表（luci_resolve_cell_span 打的 data-has-merge）把标记同步到外壳上：
+   外框/圆角改由矩形完整的外壳承担（表格子元素的 :last-child 判定在 rowspan/
+   colspan 下会错位——圆角跑到倒数第二列、右/底边框断开） */
+md.renderer.rules.table_open = (tokens, idx, options, _env, self) => {
+  const merged = tokens[idx].attrGet('data-has-merge') != null ? ' data-has-merge' : ''
+  return `<div class="md-table-wrap"${merged}>${self.renderToken(tokens, idx, options)}`
+}
 md.renderer.rules.table_close = (tokens, idx, options, _env, self) =>
   `${self.renderToken(tokens, idx, options)}</div>`
 
@@ -204,6 +210,26 @@ md.inline.ruler.after('luci_html_whitelist', 'luci_color_and_cell_bg', (state, s
   return false
 })
 
+/* 表格合并单元格标记（`<!-- span:CxR -->`）：inline 阶段识别为专用 token（同
+   bg 注释的先例，html:false 下原文一律转义），再由下方 core 规则计算覆盖网格、
+   写 rowspan/colspan 属性并丢弃覆盖位单元格；不在合法位置的标记回退转义纯文本 */
+md.inline.ruler.after('luci_color_and_cell_bg', 'luci_cell_span', (state, silent) => {
+  const rest = state.src.slice(state.pos)
+  if (rest[0] !== '<') return false
+  const m = /^<!--\s*span\s*:\s*(\d+)\s*[x×]\s*(\d+)\s*-->/i.exec(rest)
+  if (!m) return false
+  const colspan = Number(m[1])
+  const rowspan = Number(m[2])
+  if (!(colspan >= 1 && rowspan >= 1 && (colspan > 1 || rowspan > 1))) return false
+  if (!silent) {
+    const tok = state.push('luci_cell_span', '', 0)
+    tok.content = m[0]
+    tok.meta = { colspan, rowspan }
+  }
+  state.pos += m[0].length
+  return true
+})
+
 md.core.ruler.before('replacements', 'luci_resolve_color_and_cell_bg', (state: StateCore) => {
   const toks = state.tokens
   for (let i = 0; i < toks.length; i++) {
@@ -267,6 +293,177 @@ md.core.ruler.before('replacements', 'luci_resolve_color_and_cell_bg', (state: S
     for (const unclosed of stack) {
       tok.children[unclosed.idx].type = 'text'
     }
+  }
+})
+
+/* 表格合并单元格（`<!-- span:CxR -->`）：按锚格标记模拟覆盖网格，给锚格 td/th
+   写 rowspan/colspan 属性、丢弃覆盖位单元格的 token 区间、剥掉标记 token。
+   表格保持矩形时（本应用序列化形态）覆盖位是占位空格；非矩形（外来手写）按
+   「格子依次填入未覆盖位」解释。HTML 表格的原生合并语义自动获得跨列/跨行布局。 */
+interface SpanCellRange {
+  openIdx: number
+  closeIdx: number
+  inlineIdx: number
+}
+
+function readSpanToken(
+  toks: StateCore['tokens'],
+  inlineIdx: number
+): { colspan: number; rowspan: number } | null {
+  const inline = toks[inlineIdx]
+  if (!inline || inline.type !== 'inline' || !inline.children) return null
+  for (const child of inline.children) {
+    if (child.type !== 'luci_cell_span') continue
+    const meta = child.meta as { colspan?: number; rowspan?: number } | undefined
+    if (
+      meta &&
+      typeof meta.colspan === 'number' &&
+      typeof meta.rowspan === 'number' &&
+      meta.colspan >= 1 &&
+      meta.rowspan >= 1
+    ) {
+      return { colspan: meta.colspan, rowspan: meta.rowspan }
+    }
+  }
+  return null
+}
+
+function stripSpanToken(toks: StateCore['tokens'], inlineIdx: number): void {
+  const inline = toks[inlineIdx]
+  if (!inline?.children) return
+  inline.children = inline.children.filter((c) => c.type !== 'luci_cell_span')
+}
+
+function applySpanAttrs(
+  openTok: StateCore['tokens'][number],
+  span: { colspan: number; rowspan: number }
+): void {
+  if (span.colspan > 1) openTok.attrSet('colspan', String(span.colspan))
+  if (span.rowspan > 1) openTok.attrSet('rowspan', String(span.rowspan))
+}
+
+/** 处理一张表；返回删除的 token 数（调用方据此修正扫描游标） */
+function resolveSpanTable(toks: StateCore['tokens'], start: number, end: number): number {
+  interface RowRange {
+    cells: SpanCellRange[]
+  }
+  const rows: RowRange[] = []
+  let cur: RowRange | null = null
+  for (let k = start + 1; k < end; k++) {
+    const ty = toks[k].type
+    if (ty === 'tr_open') {
+      cur = { cells: [] }
+    } else if (ty === 'tr_close') {
+      if (cur) {
+        rows.push(cur)
+        cur = null
+      }
+    } else if ((ty === 'td_open' || ty === 'th_open') && cur) {
+      let c = k + 1
+      while (c < end && toks[c].type !== 'td_close' && toks[c].type !== 'th_close') c++
+      cur.cells.push({ openIdx: k, closeIdx: c, inlineIdx: k + 1 })
+      k = c
+    }
+  }
+  if (rows.length === 0) return 0
+  const n0 = rows[0].cells.length
+  const deadTokens: number[] = []
+  // 合并标记计数：有任一锚格写 rowspan/colspan 时给 table_open 打 data-has-merge，
+  // preview.css 用它与即显同款退回 auto 布局（防长文本按 max-content 撑爆）
+  let mergeApplied = 0
+
+  if (rows.every((r) => r.cells.length === n0)) {
+    // 矩形（本应用序列化形态）：格子下标即网格列，覆盖位是占位空格
+    let colCount = n0
+    const spanByCell = new Map<string, { colspan: number; rowspan: number }>()
+    rows.forEach((row, r) => {
+      row.cells.forEach((cell, c) => {
+        const span = readSpanToken(toks, cell.inlineIdx)
+        if (span) {
+          spanByCell.set(`${r}:${c}`, span)
+          colCount = Math.max(colCount, c + span.colspan)
+        }
+      })
+    })
+    const covered = new Set<string>()
+    rows.forEach((row, r) => {
+      row.cells.forEach((cell, c) => {
+        if (covered.has(`${r}:${c}`)) {
+          for (let k = cell.openIdx; k <= cell.closeIdx; k++) deadTokens.push(k)
+          return
+        }
+        const span = spanByCell.get(`${r}:${c}`)
+        if (span) {
+          const colspan = Math.min(span.colspan, colCount - c)
+          const rowspan = Math.min(span.rowspan, rows.length - r)
+          if (colspan > 1 || rowspan > 1) {
+            applySpanAttrs(toks[cell.openIdx], { colspan, rowspan })
+            mergeApplied++
+            for (let rr = r; rr < r + rowspan; rr++) {
+              for (let cc = c; cc < c + colspan; cc++) {
+                if (!(rr === r && cc === c)) covered.add(`${rr}:${cc}`)
+              }
+            }
+          }
+        }
+        stripSpanToken(toks, cell.inlineIdx)
+      })
+    })
+  } else {
+    // 非矩形（外来手写、无占位格）：格子依次填入未覆盖位
+    const coveredRow = new Map<number, Set<number>>()
+    rows.forEach((row, r) => {
+      const cs = coveredRow.get(r) ?? new Set<number>()
+      coveredRow.set(r, cs)
+      let cursor = 0
+      for (const cell of row.cells) {
+        while (cs.has(cursor)) cursor++
+        const span = readSpanToken(toks, cell.inlineIdx)
+        stripSpanToken(toks, cell.inlineIdx)
+        if (span) {
+          applySpanAttrs(toks[cell.openIdx], span)
+          mergeApplied++
+          for (let rr = r; rr < r + span.rowspan; rr++) {
+            let set = coveredRow.get(rr)
+            if (!set) {
+              set = new Set<number>()
+              coveredRow.set(rr, set)
+            }
+            for (let cc = cursor; cc < cursor + span.colspan; cc++) {
+              if (!(rr === r && cc === cursor)) set.add(cc)
+            }
+          }
+          cursor += span.colspan
+        } else {
+          cursor += 1
+        }
+      }
+    })
+  }
+
+  // 有合并格时给 table_open 打标记：preview.css 对 table[data-has-merge]
+  // 退回 auto 布局（同即显侧，防合并长文本按 max-content 撑破内容列）
+  if (mergeApplied > 0) toks[start].attrSet('data-has-merge', '')
+
+  deadTokens.sort((a, b) => b - a)
+  for (const idx of deadTokens) toks.splice(idx, 1)
+  return deadTokens.length
+}
+
+md.core.ruler.before('replacements', 'luci_resolve_cell_span', (state: StateCore) => {
+  const toks = state.tokens
+  for (let i = 0; i < toks.length; i++) {
+    if (toks[i].type !== 'table_open') continue
+    let close = -1
+    for (let j = i + 1; j < toks.length; j++) {
+      if (toks[j].type === 'table_close') {
+        close = j
+        break
+      }
+    }
+    if (close < 0) break
+    const removed = resolveSpanTable(toks, i, close)
+    i = close - removed
   }
 })
 

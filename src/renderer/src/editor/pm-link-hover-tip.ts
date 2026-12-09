@@ -131,6 +131,12 @@ export function createLinkHoverTipPlugin(): Plugin {
         }
         const href = hrefOf(a)
         if (!href) return
+        // 目录条目是行为锚点（href=javascript:，点击由目录组件接管跳转）：
+        // 无地址可复制、无外链可打开，弹提示条纯属噪音——不弹并收掉已有提示
+        if (a.closest('.luci-toc, .md-toc') || /^javascript:/i.test(href)) {
+          hide()
+          return
+        }
         // 正文已就地展开编辑（地址框在眼前）：不弹只读提示
         if (a.classList.contains('luci-link-src-text') || document.querySelector('.luci-link-src-url')) {
           hide()
