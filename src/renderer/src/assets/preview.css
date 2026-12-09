@@ -45,60 +45,83 @@
   margin: 1.6em 0 0.8em;
   padding-bottom: 0.42em;
 }
-/* 底部发丝线（右端渐隐）+ 起笔处一段青线压在线上 */
+/* h1（phycat 母题）：居中标题 + 底部中央短线，悬停短线延展满宽、整题上浮 */
+html:not([data-theme-css]) .md-preview h1 {
+  width: fit-content;
+  margin-inline: auto;
+  text-align: center;
+}
 html:not([data-theme-css]) .md-preview h1::after {
   content: '';
   position: absolute;
-  left: 0;
-  right: 0;
   bottom: 0;
-  height: 1px;
-  background: linear-gradient(90deg, var(--border) 0 58%, transparent 94%);
-}
-html:not([data-theme-css]) .md-preview h1::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 2.3em;
-  height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--accent) 0 52%, color-mix(in srgb, var(--accent) 40%, transparent));
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2.4em;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, transparent), color-mix(in srgb, var(--accent) 30%, transparent));
 }
 .md-preview h2 {
   font-size: 1.45em;
   margin: 1.9em 0 0.7em;
 }
-html:not([data-theme-css]) .md-preview h2::before {
-  content: '';
-  display: inline-block;
-  width: 0.38em;
-  height: 0.38em;
-  margin-right: 0.6em;
-  vertical-align: 0.16em;
-  border-radius: 22%;
-  background: var(--accent);
-  transform: rotate(45deg);
+/* h2「胶囊卡片」（phycat 卡片语言纸面版）：盒收缩包住文字、圆角淡底 + 顶部细线 */
+html:not([data-theme-css]) .md-preview h2 {
+  width: fit-content;
+  padding: 0.12em 0.55em;
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .md-preview h3 {
   font-size: 1.22em;
   margin: 1.65em 0 0.55em;
 }
+/* h3「推进竖条」（phycat 同款形态）：左侧实色圆头短柱，悬停文字推进、柱缩短 */
+html:not([data-theme-css]) .md-preview h3 {
+  position: relative;
+  padding-left: 0.62em;
+}
 html:not([data-theme-css]) .md-preview h3::before {
   content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0.22em;
+  height: 0.95em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 75%, transparent);
+}
+/* h4「圆点」：更轻一档的实心圆珠 */
+/* h4「实心圆」（phycat 圆点对·实）：加大到可感知的尺寸 */
+html:not([data-theme-css]) .md-preview h4::before {
+  content: '';
   display: inline-block;
-  box-sizing: border-box;
-  width: 0.36em;
-  height: 0.36em;
-  margin-right: 0.8em;
-  vertical-align: 0.17em;
-  border: 1.5px solid color-mix(in srgb, var(--accent) 80%, transparent);
-  border-radius: 22%;
-  transform: rotate(45deg);
+  width: 0.3em;
+  height: 0.3em;
+  margin-right: 0.62em;
+  vertical-align: 0.12em;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 65%, transparent);
 }
 .md-preview h4 {
   font-size: 1.06em;
   margin: 1.4em 0 0.5em;
+}
+/* h5「空心圆」（phycat 圆点对·空）：细描边圆环，与 h4 实心成对 */
+html:not([data-theme-css]) .md-preview h5::before {
+  content: '';
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.3em;
+  height: 0.3em;
+  margin-right: 0.62em;
+  vertical-align: 0.12em;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  border-radius: 50%;
+  background: transparent;
 }
 .md-preview h5 {
   font-size: 0.98em;
@@ -112,6 +135,17 @@ html:not([data-theme-css]) .md-preview h3::before {
   color: var(--text-2);
   letter-spacing: 0.02em;
   margin: 1.2em 0 0.4em;
+}
+/* h6「短横」（phycat "-" 的绘制版）：一道小横杠收尾 */
+html:not([data-theme-css]) .md-preview h6::before {
+  content: '';
+  display: inline-block;
+  width: 0.42em;
+  height: 1.5px;
+  margin-right: 0.55em;
+  vertical-align: 0.2em;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
 .md-preview p {
@@ -295,9 +329,13 @@ html:not([data-theme-css]) .md-preview blockquote:not(.md-alert) {
   margin: 1.2em 0;
   padding: 0.72em 1.15em 0.72em 2.2em;
   border: none;
-  border-left: 3px solid color-mix(in srgb, var(--accent) 70%, transparent);
-  border-radius: 0 10px 10px 0;
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border-radius: 10px;
+  /* 高亮修饰不带任何边框/色条（用户定稿）：只留洇墨底（顶部较实的淡青，
+     向下微微减淡）+ 悬挂引号，靠底色与引号识别引用。md-alert 提示块自有
+     语义色，:not 已排除 */
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--accent) 14%, transparent) 0%, color-mix(in srgb, var(--accent) 10%, transparent) 55%, color-mix(in srgb, var(--accent) 2%, transparent) 100%);
+  background-color: transparent;
+  transition: background-color 0.25s ease, transform 0.28s cubic-bezier(0.34, 1.3, 0.64, 1);
   color: var(--text);
 }
 html:not([data-theme-css]) .md-preview blockquote::before {
@@ -320,10 +358,10 @@ html:not([data-theme-css]) .md-preview blockquote::before {
 }
 html:not([data-theme-css]) .md-preview blockquote blockquote:not(.md-alert) {
   margin: 0.6em 0;
-  padding: 0.55em 1em 0.55em 1.1em;
-  border-left-width: 2px;
-  border-radius: 0 8px 8px 0;
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  padding: 0.55em 1em 0.55em 1.7em;
+  border-radius: 8px;
+  /* 嵌套引用：同款洇墨底（无边框设计），靠缩进区分层级 */
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--accent) 14%, transparent) 0%, color-mix(in srgb, var(--accent) 10%, transparent) 55%, color-mix(in srgb, var(--accent) 2%, transparent) 100%);
 }
 html:not([data-theme-css]) .md-preview blockquote blockquote:not(.md-alert)::before {
   content: none;
@@ -810,31 +848,27 @@ html[data-theme-css] .hljs-section {
 html:not([data-theme-css]) .md-preview .md-toc {
   background: none;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 0.9em 1.2em;
+  border-radius: 12px;
+  padding: 1em 1.2em;
   margin: 1.4em 0;
   font-size: 0.93em;
+  /* phycat 母题：两角淡青晕 */
+  background-image:
+    radial-gradient(circle at 0 0, color-mix(in srgb, var(--accent) 5%, transparent), transparent 42%),
+    radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 42%);
 }
 html:not([data-theme-css]) .md-preview .md-toc-title {
   display: block;
   font-family: var(--font-body);
-  font-size: 0.74em;
-  font-weight: 600;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--text-2);
-  margin: 0 0 0.6em;
-}
-html:not([data-theme-css]) .md-preview .md-toc-title::before {
-  content: '';
-  display: inline-block;
-  width: 0.42em;
-  height: 0.42em;
-  margin-right: 0.75em;
-  vertical-align: 0.12em;
-  border-radius: 22%;
-  background: var(--accent);
-  transform: rotate(45deg);
+  margin: 0 0 0.7em;
+  padding-bottom: 0.45em;
+  border-bottom: 1px dashed color-mix(in srgb, var(--accent) 32%, transparent);
+  font-size: 1.02em;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  text-indent: 0.35em;
+  text-align: center;
+  color: var(--accent);
 }
 .md-preview .md-toc ul {
   list-style: none;
@@ -853,16 +887,33 @@ html:not([data-theme-css]) .md-preview .md-toc-title::before {
   margin-left: 0;
 }
 .md-preview .md-toc :where(.md-toc-h3) {
-  margin-left: 1.2em;
+  margin-left: 1.5em;
 }
 .md-preview .md-toc :where(.md-toc-h4) {
-  margin-left: 2.4em;
+  margin-left: 3em;
 }
 .md-preview .md-toc :where(.md-toc-h5) {
-  margin-left: 3.6em;
+  margin-left: 4.5em;
 }
 .md-preview .md-toc :where(.md-toc-h6) {
-  margin-left: 4.8em;
+  margin-left: 6em;
+}
+/* phycat 母题的层级渐淡（仅内置模式） */
+html:not([data-theme-css]) .md-preview .md-toc :where(.md-toc-h1) {
+  margin-top: 0.35em;
+  font-weight: 600;
+}
+html:not([data-theme-css]) .md-preview .md-toc :where(.md-toc-h3) {
+  opacity: 0.95;
+}
+html:not([data-theme-css]) .md-preview .md-toc :where(.md-toc-h4) {
+  opacity: 0.88;
+}
+html:not([data-theme-css]) .md-preview .md-toc :where(.md-toc-h5) {
+  opacity: 0.8;
+}
+html:not([data-theme-css]) .md-preview .md-toc :where(.md-toc-h6) {
+  opacity: 0.72;
 }
 .md-preview .md-toc a {
   color: var(--text-2);
@@ -1008,4 +1059,263 @@ html:not([data-theme-css]) .md-preview .md-front-matter {
   visibility: hidden;
   break-after: page;
   page-break-after: always;
+}
+
+/* ---------- 内置悬停反馈（与 wysiwyg.css 同一段，选择器换成预览结构）----------
+   phycat 的动效骨架纸面化：缝线流动 / 擦入回弹 / 元素本体微缩放，全部纯绘制层
+   零布局位移。全部 html:not([data-theme-css]) 门控（主题模式悬停交主题自身）；
+   悬停是交互态，导出静态快照不承载（静息态 background-size 0%，导出页即使
+   内联这段 CSS 也画不出任何东西） */
+@keyframes luci-em-flow {
+  from { background-position-x: 0; }
+  to { background-position-x: 6px; }
+}
+
+html:not([data-theme-css]) .md-preview table th,
+html:not([data-theme-css]) .md-preview table td {
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+html:not([data-theme-css]) .md-preview table tr:hover > td {
+  background-color: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+html:not([data-theme-css]) .md-preview table th:hover {
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+html:not([data-theme-css]) .md-preview table td:hover {
+  background-color: color-mix(in srgb, var(--accent) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+html:not([data-theme-css]) .md-preview :is(strong, b) {
+  background-image: linear-gradient(color-mix(in srgb, var(--accent) 27%, transparent),
+                                     color-mix(in srgb, var(--accent) 27%, transparent));
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 0% 0.27em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: color 0.18s ease, background-size 0.3s cubic-bezier(0.34, 1.35, 0.64, 1);
+}
+html:not([data-theme-css]) .md-preview :is(strong, b):hover {
+  color: var(--accent-strong);
+  background-size: 100% 0.27em;
+}
+
+/* 斜体：缝线流动（预览是只读面，动效可以放得更开） */
+html:not([data-theme-css]) .md-preview :is(em, i) {
+  transition: color 0.18s ease;
+}
+html:not([data-theme-css]) .md-preview :is(em, i):hover {
+  color: var(--accent);
+  background-image: linear-gradient(-45deg, transparent 35%, color-mix(in srgb, var(--accent) 48%, transparent) 35%,
+                                     color-mix(in srgb, var(--accent) 48%, transparent) 65%, transparent 65%);
+  background-size: 6px 2px;
+  background-repeat: repeat-x;
+  background-position: 0 100%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  animation: luci-em-flow 0.5s linear infinite;
+}
+
+html:not([data-theme-css]) .md-preview :is(del, s) {
+  text-decoration-thickness: 1px;
+  transition: color 0.18s ease, text-decoration-color 0.18s ease, text-decoration-thickness 0.18s ease;
+}
+html:not([data-theme-css]) .md-preview :is(del, s):hover {
+  color: var(--danger);
+  text-decoration-color: color-mix(in srgb, var(--danger) 70%, transparent);
+  text-decoration-thickness: 2px;
+}
+
+/* 行内代码弹起（围栏内 code 由下一条抵消） */
+html:not([data-theme-css]) .md-preview code {
+  transition: background-color 0.15s ease, color 0.15s ease,
+              transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+}
+html:not([data-theme-css]) .md-preview code:hover {
+  background-color: color-mix(in srgb, var(--accent) 14%, var(--inline-code-bg));
+  color: var(--accent-strong);
+  transform: scale(1.04);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+html:not([data-theme-css]) .md-preview pre code:hover {
+  background: none;
+  color: inherit;
+  transform: none;
+  box-shadow: none;
+}
+
+html:not([data-theme-css]) .md-preview kbd {
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease;
+}
+html:not([data-theme-css]) .md-preview kbd:hover {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--text-2) 40%, transparent);
+}
+
+html:not([data-theme-css]) .md-preview mark {
+  transition: background-color 0.15s ease;
+}
+html:not([data-theme-css]) .md-preview mark:hover {
+  background-color: var(--mark-bg-hover);
+}
+
+/* 引用块悬停：洇墨底平滑加浓（hover 抬可过渡的 background-color，叠在底纹下方）
+   + 整体微缩放 + 悬挂引号弹性放大。无边框设计，不加任何色条 */
+html:not([data-theme-css]) .md-preview blockquote:not(.md-alert)::before {
+  transition: color 0.2s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .md-preview blockquote:not(.md-alert):hover {
+  background-color: color-mix(in srgb, var(--accent) 6%, transparent);
+  transform: scale(1.01);
+}
+html:not([data-theme-css]) .md-preview blockquote:not(.md-alert):hover::before {
+  color: var(--accent);
+  transform: scale(1.14);
+}
+
+/* 分割线：线体染青、菱珠转实并弹性放大（脚注分隔线无菱珠，::after 无 content 不受影响） */
+html:not([data-theme-css]) .md-preview hr:hover {
+  background: linear-gradient(
+    90deg,
+    transparent 0,
+    color-mix(in srgb, var(--accent) 38%, var(--border)) 12%,
+    color-mix(in srgb, var(--accent) 38%, var(--border)) calc(50% - 20px),
+    transparent calc(50% - 11px),
+    transparent calc(50% + 11px),
+    color-mix(in srgb, var(--accent) 38%, var(--border)) calc(50% + 20px),
+    color-mix(in srgb, var(--accent) 38%, var(--border)) 88%,
+    transparent 100%
+  );
+}
+html:not([data-theme-css]) .md-preview hr::after {
+  transition: background-color 0.2s ease, transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .md-preview hr:hover::after {
+  background: var(--accent);
+  transform: rotate(45deg) scale(1.3);
+}
+
+/* 标题（phycat 母题：本体推进位移 + 修饰物变形 + 变色，位移全部走 transform
+   零布局位移）——h1 上浮且底线从中央延展满宽；h2 胶囊上浮 + 底加深 + 淡青影；
+   h3 文字推进、竖条缩短变实；h4/h5 圆点放大；h6 短横拉长 */
+html:not([data-theme-css]) .md-preview :is(h1, h2, h3, h4, h5, h6) {
+  transition: color 0.18s ease, transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
+              background-color 0.25s ease, box-shadow 0.25s ease;
+}
+html:not([data-theme-css]) .md-preview :is(h1, h2, h3, h4, h5, h6):hover {
+  color: var(--accent-strong);
+}
+html:not([data-theme-css]) .md-preview h1:hover {
+  transform: translateY(-2px);
+}
+html:not([data-theme-css]) .md-preview h1::after {
+  transition: width 0.45s cubic-bezier(0.25, 0.8, 0.25, 1), background 0.3s ease;
+}
+html:not([data-theme-css]) .md-preview h1:hover::after {
+  width: 100%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 85%, transparent), color-mix(in srgb, var(--accent) 45%, transparent));
+}
+html:not([data-theme-css]) .md-preview h2:hover {
+  transform: translateY(-1px);
+  background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+html:not([data-theme-css]) .md-preview h3:hover {
+  transform: translateX(4px);
+}
+html:not([data-theme-css]) .md-preview h3::before {
+  transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), background-color 0.2s ease;
+}
+html:not([data-theme-css]) .md-preview h3:hover::before {
+  transform: translateY(-50%) scaleY(0.6);
+  background-color: var(--accent);
+}
+html:not([data-theme-css]) .md-preview :is(h4, h5, h6):hover {
+  transform: translateX(4px);
+}
+html:not([data-theme-css]) .md-preview h4::before {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .md-preview h4:hover::before {
+  transform: scale(1.2);
+}
+html:not([data-theme-css]) .md-preview h5::before {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .md-preview h5:hover::before {
+  transform: scale(1.2);
+}
+html:not([data-theme-css]) .md-preview h6::before {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .md-preview h6:hover::before {
+  transform: scaleX(1.5);
+}
+
+/* 围栏代码块：描边染青 */
+html:not([data-theme-css]) .md-preview pre {
+  transition: box-shadow 0.2s ease;
+}
+html:not([data-theme-css]) .md-preview pre:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--code-edge));
+}
+
+/* 图片：青晕浮起 + 上浮 + 弹性微放大（预览只读无选中框，可缩放） */
+html:not([data-theme-css]) .md-preview img:not(.img-broken) {
+  transition: box-shadow 0.2s ease, filter 0.2s ease,
+              transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .md-preview img:not(.img-broken):hover {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--border) 85%, transparent),
+              0 0 0 5px color-mix(in srgb, var(--accent) 20%, transparent),
+              var(--shadow-card);
+  filter: brightness(1.06) saturate(1.04);
+  transform: translateY(-2px) scale(1.02);
+}
+
+/* ---------- 目录 / 提示块 / 元信息卡（phycat 交互母题：卡片上浮、条目推进）---------- */
+
+/* 目录卡：悬停上浮 + 边框染青 + 卡影 */
+html:not([data-theme-css]) .md-preview .md-toc {
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+}
+html:not([data-theme-css]) .md-preview .md-toc:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: var(--shadow-card);
+}
+/* 目录条目：圆角淡底行，悬停推进 + 变亮 */
+html:not([data-theme-css]) .md-preview .md-toc li {
+  border-radius: 8px;
+  padding: 0.1em 0.55em;
+  line-height: 1.8;
+  transition: background-color 0.15s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html:not([data-theme-css]) .md-preview .md-toc li:hover {
+  background-color: color-mix(in srgb, var(--accent) 6%, transparent);
+  transform: translateX(3px);
+}
+html:not([data-theme-css]) .md-preview .md-toc li:hover a {
+  color: var(--accent);
+}
+
+/* 提示块（md-alert）：悬停上浮 + 语义色底加深 + 同色影 */
+html:not([data-theme-css]) .md-preview .md-alert {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, background-color 0.25s ease;
+}
+html:not([data-theme-css]) .md-preview .md-alert:hover {
+  transform: translateY(-2px);
+  background-color: color-mix(in srgb, var(--al) 12%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--al) 16%, transparent);
+}
+
+/* 元信息卡（front matter）：虚线边悬停转实染青 + 轻上浮 */
+html:not([data-theme-css]) .md-preview .md-front-matter {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+}
+html:not([data-theme-css]) .md-preview .md-front-matter:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: var(--shadow-card);
 }
