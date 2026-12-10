@@ -30,18 +30,20 @@ const themeBadge = computed(() => {
   const name = ui.appearance.themeCss
   if (!name) return t('settings.themeDefault')
   const variant = ui.appearance.themeVariant
-  const vLabel =
-    variant && variant !== 'auto'
-      ? variant === 'dark'
-        ? t('settings.thDark')
-        : variant === 'light'
-          ? t('settings.thLight')
-          : variant === 'grey'
-            ? t('settings.variantGrey')
-            : variant
-      : ui.effectiveTheme === 'dark'
-        ? t('settings.thDark')
-        : t('settings.thLight')
+  // 双极性单文件主题（内含 [data-theme='dark'] 令牌块）：明暗随应用切换，
+  // 固定的 variant 对显示无意义——徽标按生效模式实时显示
+  const followMode = ui.themeDualTone || !variant || variant === 'auto'
+  const vLabel = followMode
+    ? ui.effectiveTheme === 'dark'
+      ? t('settings.thDark')
+      : t('settings.thLight')
+    : variant === 'dark'
+      ? t('settings.thDark')
+      : variant === 'light'
+        ? t('settings.thLight')
+        : variant === 'grey'
+          ? t('settings.variantGrey')
+          : variant
   return `${name} · ${vLabel}`
 })
 

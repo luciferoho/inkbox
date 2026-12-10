@@ -191,6 +191,20 @@ const EXAMPLE = `/* 示例主题：暖褐纸面（演示令牌覆盖；复制一
   --code-bg: #eee4d2;
   --code-fg: #3a2f24;
 }
+
+/* 表格：全边框 + 表头淡染（颜色全走令牌，浅/深自适应；同主题令牌联动） */
+table {
+  border-collapse: collapse;
+}
+th,
+td {
+  border: 1px solid var(--border);
+  padding: 0.45em 0.8em;
+}
+th {
+  background: var(--surface-2);
+}
+
 [data-theme='dark'] {
   --bg: #201a14;
   --bg-rail: #17120d;
@@ -246,12 +260,25 @@ function parseCssColor(v: string): [number, number, number] | null {
   return null
 }
 
+/** 单文件双极性检测：文件内含 [data-theme='dark'] 选择器的规则，且块体里定义
+ *  了自定义属性（--xxx:）。这类主题浅/深两套令牌同文件，跟随应用明暗切换
+ *  （inkbox 示例模板约定；渲染层 theme-css.ts 的令牌桥同口径识别）。
+ *  叶子块扫描（@media 内层也能命中）；只在注释剥离后的文本上做。 */
+function detectDualTone(css: string): boolean {
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/data-theme\s*=\s*(['"]?)dark\1\s*(?=\])/i.test(m[1])) continue
+    if (/(?:^|[;{\n])\s*--[\w-]+\s*:/m.test(m[2])) return true
+  }
+  return false
+}
+
 /** 变体判定：文件名后缀最可靠；否则依次看
  *  1) --bg-color/--bg-color1/--bg-page/--bg 变量（nord 用 --bg-color1 这类带号命名）
  *  2) html/body 规则里的 background 声明（newsprint/vue 只给 body 底色不给变量）
  *  无后缀的主题按亮度归入 light/dark（用于与同族 dark/light 文件配对）。
- *  color：主题主色（--primary-color/--element-color 优先，色板展示用）。 */
-function detectVariant(name: string, absPath: string): { variant: ThemeInfo['variant']; variantKey: string; color?: string } {
+ *  color：主题主色（--primary-color/--element-color 优先，色板展示用）。
+ *  dualTone：文件内含 [data-theme='dark'] 令牌块（见 detectDualTone）。 */
+function detectVariant(name: string, absPath: string): { variant: ThemeInfo['variant']; variantKey: string; color?: string; dualTone?: boolean } {
   const suffixed = VARIANT_SUFFIX.find((s) => s.re.test(name))
   let color: string | undefined
   try {
@@ -266,7 +293,8 @@ function detectVariant(name: string, absPath: string): { variant: ThemeInfo['var
       css.match(/--primary-color\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i)?.[1] ??
       css.match(/--element-color\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i)?.[1] ??
       css.match(/--bg-color\d*\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i)?.[1]
-    if (suffixed) return { variant: suffixed.kind, variantKey: suffixed.key, color }
+    const dualTone = detectDualTone(css)
+    if (suffixed) return { variant: suffixed.kind, variantKey: suffixed.key, color, dualTone }
     const pick = (v: string | undefined): [number, number, number] | null =>
       v ? parseCssColor(v) : null
     const m = css.match(/--(?:bg-color\d*|bg-page|bg)\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i)
@@ -280,13 +308,14 @@ function detectVariant(name: string, absPath: string): { variant: ThemeInfo['var
     if (c) {
       const lum = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255
       const kind: ThemeInfo['variant'] = lum > 0.5 ? 'light' : 'dark'
-      return { variant: kind, variantKey: kind, color }
+      return { variant: kind, variantKey: kind, color, dualTone }
     }
+    // 兜底 return 也要带 color：浅色变体常无 --bg-color（底色在 @import 的基座里），
+    // 极性判定落空走到这里，漏了会把色板丢成 null
+    return { variant: 'light', variantKey: 'light', color, dualTone }
   } catch {
     /* 读取失败按 light 处理 */
   }
-  // 兜底 return 也要带 color：浅色变体常无 --bg-color（底色在 @import 的基座里），
-  // 极性判定落空走到这里，漏了会把色板丢成 null
   return { variant: 'light', variantKey: 'light', color }
 }
 
@@ -316,7 +345,8 @@ export function scanThemes(): ThemeInfo[] {
         family: familyOf(name),
         variant: v.variant,
         variantKey: v.variantKey,
-        color: v.color
+        color: v.color,
+        dualTone: v.dualTone
       })
     }
   }
