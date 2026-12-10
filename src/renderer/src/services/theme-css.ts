@@ -869,17 +869,39 @@ function themeHasInFlowStrip(css: string): boolean {
   return false
 }
 
-export function typoraValueBridge(inputCss: string, polarity?: 'light' | 'dark'): string {
-  // 主题里全部变量定义（首现优先）：桥接值为 var() 引用时就地解析，
-  // 解析不到（变量定义在非全局选择器上）就跳过该条，绝不能把未定义引用
-  // 写进我们的令牌（会把 --bg 变成空值，整应用丢底色）。
-  // 分析在剥注释的副本上做：注释掉的可选配置不能泄漏成真样式
-  //（phycat 注释掉的 --autonum 曾让标题凭空编号，Typora 无此现象）
-  const css = stripCssComments(inputCss)
-  const defs = new Map<string, string>()
-  for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) {
-    if (!defs.has(m[1])) defs.set(m[1], m[2].trim())
+/** [data-theme='dark'] 属性选择器（含无引号写法）——与主进程扫描器
+ *  detectDualTone 同口径 */
+const DARK_POLARITY_SEL = /data-theme\s*=\s*(['"]?)dark\1\s*(?=\])/i
+
+/** 暗色极性块里的变量定义（首现优先）：选择器含 [data-theme=dark] 的规则块。
+ *  叶子块扫描，@media 内层也能命中；只在剥注释后的文本上做。 */
+function collectDarkDefs(css: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!DARK_POLARITY_SEL.test(m[1])) continue
+    for (const d of m[2].matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) {
+      if (!out.has(d[1])) out.set(d[1], d[2].trim())
+    }
   }
+  return out
+}
+
+/** 桥接源键集合：dark 块定义了其中任意一个才认为主题真的提供暗色令牌集
+ *  （只在暗色块里写无关变量不算双极性） */
+const BRIDGE_SOURCES = new Set(VALUE_BRIDGE.map(([from]) => from))
+
+/** 令牌集构建（typoraValueBridge 的收集主体）：css（已剥注释）/defs（变量表）/
+ *  polarity 由调用方给定。双极性主题浅/深各构建一次（dark pass 传 overrides=
+ *  dark 块定义表）；单极性主题与原行为一致。 */
+function buildTokenSet(
+  css: string,
+  defs: Map<string, string>,
+  polarity: 'light' | 'dark',
+  overrides?: Map<string, string>
+): { set: Map<string, string>; panelSkin: string; light: boolean } {
+  // 桥接值为 var() 引用时就地解析，解析不到（变量定义在非全局选择器上）
+  // 就跳过该条，绝不能把未定义引用写进我们的令牌（会把 --bg 变成空值，
+  // 整应用丢底色）
   const resolve = (value: string, depth = 0): string | null => {
     const v = value.trim()
     if (!v) return null
@@ -894,6 +916,18 @@ export function typoraValueBridge(inputCss: string, polarity?: 'light' | 'dark')
   }
 
   const set = new Map<string, string>()
+  // 暗色直定义优先入表：VALUE_BRIDGE 的 Typora 别名映射（--bg-color→--bg 等）
+  // 排在前面，浅色 :root 的别名值会把 dark pass 的同名应用令牌回写成浅色
+  //（example 实测：--bg 被抢先、整段暗色令牌全部变浅）。dark 块直接定义的
+  // 应用令牌必须先占位，别名桥遇 set.has(to) 让路。浅色 pass 不传 overrides，
+  // 行为与原单遍收集完全一致
+  if (overrides) {
+    for (const k of APP_TOKENS) {
+      if (!overrides.has(k)) continue
+      const v = resolve(defs.get(k) ?? '')
+      if (v) set.set(k, v)
+    }
+  }
   // CodeMirror 语法色提取先行：Typora 渲染代码就是 CodeMirror，cm 规则的颜色
   // 才是用户实际看到的（sonnet 的 --pre-inputfont-color 只是编辑输入态色）；
   // 直接定义 --code-* 变量的主题不受影响（cm 规则引用同名变量时解析结果一致）
@@ -1097,33 +1131,32 @@ html[data-theme-css] .sidebar-wrap .panel .node.active {
     }
   }
 
-  const rules = [...set].map(([k, v]) => `${k}: ${v};`)
-  // color-scheme 跟随主题明暗：内容里的原生控件/滚动条不再按应用模式走
-  rules.unshift(`color-scheme: ${light ? 'light' : 'dark'};`)
-  // 选择器带上 [data-theme]：特异性高于 base.css 的 [data-theme='dark'] 调色板，
-  // 主题配色才能真正接管（对齐 Typora：选主题即整窗换肤）
-  // 围栏外形补充（仅在主题确实给了包装层参数时输出）：Typora 围栏的
-  // 内边距在 CodeMirror 包装层上，对应我们的【code 内容】而不是 pre 容器——
-  // pre 的 ::before 是主题圆点条（.md-fences::before），padding 若留在 pre 上
-  // 会变成「圆点条上方多一截、圆点条与代码贴死」（与 Typora 相反，实测）。
-  // 正确分布：pre padding 归零（圆点条贴顶），code 拿到整套 padding
-  //（20px 顶 = 圆点条与代码的间距）。字族仍在 pre 上向下继承。
-  // 绝不能无条件输出，否则主题只写 .md-fences padding 时会被我们的回退值覆盖
-  let fenceChrome = ''
+  return { set, panelSkin, light }
+}
+
+/** 围栏包装层外形补充（仅在主题确实给了包装层参数时输出）：Typora 围栏的
+ *  内边距在 CodeMirror 包装层上，对应我们的【code 内容】而不是 pre 容器——
+ *  pre 的 ::before 是主题圆点条（.md-fences::before），padding 若留在 pre 上
+ *  会变成「圆点条上方多一截、圆点条与代码贴死」（与 Typora 相反，实测）。
+ *  正确分布：pre padding 归零（圆点条贴顶），code 拿到整套 padding
+ *（20px 顶 = 圆点条与代码的间距）。字族仍在 pre 上向下继承。
+ *  绝不能无条件输出，否则主题只写 .md-fences padding 时会被我们的回退值覆盖。
+ *  只依赖提取结果有没有 pad/字族（与令牌值无关）——双极性两套收集同源，取浅色侧 */
+function buildFenceChrome(set: Map<string, string>): string {
   const hasPad = set.has('--code-pad-t')
-  if (hasPad || set.has('--code-pad') || set.has('--code-font-family')) {
-    const preDecls = [
-      hasPad || set.has('--code-pad') ? 'padding: 0;' : '',
-      set.has('--code-font-family') ? 'font-family: var(--code-font-family);' : ''
-    ]
-      .filter(Boolean)
-      .join(' ')
-    const codePad = hasPad
-      ? `padding: var(--code-pad-t) var(--code-pad-r) var(--code-pad-b) var(--code-pad-l) !important;`
-      : set.has('--code-pad')
-        ? `padding: var(--code-pad) !important;`
-        : ''
-    fenceChrome = `
+  if (!hasPad && !set.has('--code-pad') && !set.has('--code-font-family')) return ''
+  const preDecls = [
+    hasPad || set.has('--code-pad') ? 'padding: 0;' : '',
+    set.has('--code-font-family') ? 'font-family: var(--code-font-family);' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const codePad = hasPad
+    ? `padding: var(--code-pad-t) var(--code-pad-r) var(--code-pad-b) var(--code-pad-l) !important;`
+    : set.has('--code-pad')
+      ? `padding: var(--code-pad) !important;`
+      : ''
+  return `
 /* 围栏包装层外形（.cm-s-inner.CodeMirror 的 padding/font——Typora 围栏实际观感） */
 ${SCOPE} pre:not(.md-meta-block):not(.md-mermaid) { ${preDecls} }
 ${SCOPE} pre:not(.md-meta-block):not(.md-mermaid) > code {
@@ -1132,15 +1165,18 @@ ${SCOPE} pre:not(.md-meta-block):not(.md-mermaid) > code {
   display: block;
 }
 `
-  }
-  // 头部预留带 + 最小左右内距（2026-11-05 全主题审计）：
-  // 浮层语言栏占代码块顶部固定 28px（wysiwyg.css 等高配平）。主题自带流内
-  // 条带（phycat 语言条）的条带本身就是头部→跳过；其余主题首行会钻到工具栏
-  // 底下（vue/eyes-green/claude-like/kiro/sonnet/orangeheart 实测重叠）→按主题
-  // 自身顶距补足到 28px，fenceChrome 把内距搬去 code 的主题按 code 顶距扣减
-  //（max 里减 var，避免顶距叠高）。左右内距 <14px 的（vue 0/eyes-green 4/
-  // newsprint 7）抬到 14px——只在未启用内距搬运（!hasPad）时做，搬运主题的
-  // 内距在 code 层（morandigarden 14/orangeheart 12）本就正常。
+}
+
+/** 头部预留带 + 最小左右内距（2026-11-05 全主题审计）：
+ *  浮层语言栏占代码块顶部固定 28px（wysiwyg.css 等高配平）。主题自带流内
+ *  条带（phycat 语言条）的条带本身就是头部→跳过；其余主题首行会钻到工具栏
+ *  底下（vue/eyes-green/claude-like/kiro/sonnet/orangeheart 实测重叠）→按主题
+ *  自身顶距补足到 28px，fenceChrome 把内距搬去 code 的主题按 code 顶距扣减
+ *（max 里减 var，避免顶距叠高）。左右内距 <14px 的（vue 0/eyes-green 4/
+ *  newsprint 7）抬到 14px——只在未启用内距搬运（!hasPad）时做，搬运主题的
+ *  内距在 code 层（morandigarden 14/orangeheart 12）本就正常。 */
+function buildHeaderFix(css: string, set: Map<string, string>): string {
+  const hasPad = set.has('--code-pad-t')
   const fencePad = fenceBoxPadding(css)
   const sidesPx = fencePad.sides
     ? parseFloat(fencePad.sides) * (/rem|em/i.test(fencePad.sides) ? 16 : 1)
@@ -1159,22 +1195,74 @@ ${SCOPE} pre:not(.md-meta-block):not(.md-mermaid) > code {
       `html[data-theme-css] ${SCOPE} pre:not(.md-meta-block):not(.md-mermaid) {\n  padding-inline: max(${fencePad.sides ?? '0px'}, 14px) !important;\n}`
     )
   }
-  const headerFixCss = headerFix.length
+  return headerFix.length
     ? `\n/* 代码块头部预留带 / 最小左右内距（见上注） */\n${headerFix.join('\n')}\n`
     : ''
+}
+
+/** 后置取值桥入口：主题定义的 Typora 变量值 → 我们的设计令牌（整应用跟随主题）。
+ *  单极性主题发一段 :root[data-theme]（原行为，值 = 全文件首现收集结果）；
+ *  单文件双极性主题（内含 [data-theme='dark'] 令牌块）发
+ *  :root[data-theme='light'] / :root[data-theme='dark'] 两段 + 容器层暗色别名
+ *  重挂——应用令牌随明暗切换整窗换肤，主题文件内自定义的暗色令牌生效 */
+export function typoraValueBridge(inputCss: string, polarity?: 'light' | 'dark'): string {
+  // 主题里全部变量定义（首现优先）：分析在剥注释的副本上做，注释掉的可选
+  // 配置不能泄漏成真样式（phycat 注释掉的 --autonum 曾让标题凭空编号，
+  // Typora 无此现象）
+  const css = stripCssComments(inputCss)
+  const defs = new Map<string, string>()
+  for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) {
+    if (!defs.has(m[1])) defs.set(m[1], m[2].trim())
+  }
+  const darkDefs = collectDarkDefs(css)
+  const dual = [...darkDefs.keys()].some((k) => BRIDGE_SOURCES.has(k))
+  const base = buildTokenSet(css, defs, dual ? 'light' : polarity === 'dark' ? 'dark' : 'light')
+  const fenceChrome = buildFenceChrome(base.set)
+  const headerFixCss = buildHeaderFix(css, base.set)
+  if (!dual) {
+    const rules = [...base.set].map(([k, v]) => `${k}: ${v};`)
+    // color-scheme 跟随主题明暗：内容里的原生控件/滚动条不再按应用模式走。
+    // 选择器带上 [data-theme]：特异性高于 base.css 的 [data-theme='dark'] 调色板，
+    // 主题配色才能真正接管（对齐 Typora：选主题即整窗换肤）
+    rules.unshift(`color-scheme: ${base.light ? 'light' : 'dark'};`)
+    return (
+      (rules.length ? `\n/* Typora 变量 → 应用令牌 */\n:root[data-theme] { ${rules.join(' ')} }\n` : '') +
+      base.panelSkin +
+      fenceChrome +
+      headerFixCss
+    )
+  }
+  // 双极性：dark 块变量并入 defs 构建深色侧（var() 引用解析同样走合并表），
+  // 浅/深两段各自带 color-scheme；两套收集同源，panelSkin/fenceChrome/headerFix
+  // 只发浅色侧一份（内部全是 var() 引用或与令牌值无关，自动跟随极性）
+  const merged = new Map(defs)
+  for (const [k, v] of darkDefs) merged.set(k, v)
+  const dark = buildTokenSet(css, merged, 'dark', darkDefs)
+  const lightRules = [...base.set].map(([k, v]) => `${k}: ${v};`)
+  lightRules.unshift(`color-scheme: ${base.light ? 'light' : 'dark'};`)
+  const darkRules = [...dark.set].map(([k, v]) => `${k}: ${v};`)
+  darkRules.unshift(`color-scheme: ${dark.light ? 'light' : 'dark'};`)
   return (
-    (rules.length ? `\n/* Typora 变量 → 应用令牌 */\n:root[data-theme] { ${rules.join(' ')} }\n` : '') +
-    panelSkin +
+    `\n/* Typora 变量 → 应用令牌（单文件双极性：浅/深随应用明暗切换） */\n` +
+    `:root[data-theme='light'] { ${lightRules.join(' ')} }\n` +
+    `:root[data-theme='dark'] { ${darkRules.join(' ')} }\n` +
+    `\n/* 双极性主题的容器层别名重挂：主题浅色 :root 规则作用域化后把 Typora 别名
+   直接定义在内容容器上（压过根层 ALIAS_BLOCK 的继承），暗色极性下让别名重新
+   指向容器令牌（--bg 已随暗色块翻深），引用 --bg-color 等的主题规则才跟随 */
+:root[data-theme='dark'] ${SCOPE} {
+  ${ALIAS_DECLS};
+}
+` +
+    base.panelSkin +
     fenceChrome +
     headerFixCss
   )
 }
 
-/** 前置别名桥：主题引用但未定义的变量回落到我们的令牌（主题自己定义的会覆盖这里） */
-const ALIAS_BLOCK = `
-/* 应用令牌 → Typora 变量别名（主题未定义的变量回落；主题定义值优先） */
-:root {
-  --bg-color: var(--bg);
+/** 前置别名声明：应用令牌 → Typora 变量（主题引用但未定义的变量回落；
+ *  主题自己定义的会覆盖这里）。根层 ALIAS_BLOCK 与双极性主题的暗色容器层
+ *  重挂共用同一份声明 */
+const ALIAS_DECLS = `--bg-color: var(--bg);
   --side-bar-bg-color: var(--bg-rail);
   --text-color: var(--text);
   --control-text-color: var(--text-2);
@@ -1196,7 +1284,13 @@ const ALIAS_BLOCK = `
   --font-main: var(--font-body);
   --sans-serif: var(--font-body);
   --font-sans-serif: var(--font-body);
-  --font-monospace: var(--font-code);
+  --font-monospace: var(--font-code)`
+
+/** 前置别名桥：主题引用但未定义的变量回落到我们的令牌（主题自己定义的会覆盖这里） */
+const ALIAS_BLOCK = `
+/* 应用令牌 → Typora 变量别名（主题未定义的变量回落；主题定义值优先） */
+:root {
+  ${ALIAS_DECLS};
 }
 `
 
