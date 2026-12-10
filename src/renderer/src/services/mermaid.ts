@@ -15,7 +15,7 @@ export type { MermaidInstance }
 const MERMAID_FONT = "'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif"
 
 /** 主题配置版本：进渲染缓存 key——改配色后旧缓存自动失效 */
-const MERMAID_THEME_VERSION = '4'
+const MERMAID_THEME_VERSION = '5'
 
 const MERMAID_LIGHT = {
   background: 'transparent',
@@ -194,7 +194,14 @@ function themeVars(dark: boolean): Record<string, string> {
     const accent = read('--accent')
     const surface2 = read('--surface-2')
     const text2 = read('--text-2')
-    if (bg) base.edgeLabelBackground = bg
+    // 边标签底色跟图表实际落面：内置主题下两侧 mermaid 壳都是淡底圆角卡
+    // （--surface-2，wysiwyg.css/preview.css 同观感），用页面底色 --bg 会在
+    // 卡上显出一块异色标签框（暗色模式实测灰黑块；mermaid 还会给标签做 50%
+    // 半透明化，底色与落面同色时才隐形）。主题模式下壳透明（CONTENT_FINAL
+    // 让位）、图表直接落在页面底上，仍用 --bg
+    base.edgeLabelBackground = document.documentElement.hasAttribute('data-theme-css')
+      ? (bg ?? base.edgeLabelBackground)
+      : (surface2 ?? bg ?? base.edgeLabelBackground)
     if (text) {
       base.textColor = text
       base.primaryTextColor = text
