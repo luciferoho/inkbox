@@ -130,7 +130,10 @@ export const useUiStore = defineStore('ui', {
     /* 单变体主题锁定：主题只提供浅色/深色其一时，主题切换锁定到该模式并禁用 */
     themeLock: null as 'light' | 'dark' | null,
     /* 明暗切换禁用（单变体主题，或多变体主题固定了某个变体）：按钮置灰、快捷键无效 */
-    themeSwitchLocked: false
+    themeSwitchLocked: false,
+    /* 当前主题是单文件双极性（内含 [data-theme='dark'] 令牌块）：明暗随应用切换，
+       状态栏徽标等按生效模式显示，不按存储的 variant */
+    themeDualTone: false
   }),
   actions: {
     /** 跳过指定更新版本：不再自动提示（设置里手动检查不受影响） */
@@ -274,13 +277,16 @@ export const useUiStore = defineStore('ui', {
       await this.syncThemeLock()
     },
     /** 单变体主题：把主题锁定到它自身的浅/深模式（应用切换按钮随之禁用）。
-     *  浅+深成对（或含灰色等第三变体）时不锁定；内置主题不锁定。 */
+     *  浅+深成对（或含灰色等第三变体）时不锁定；内置主题不锁定。
+     *  单文件双极性（dualTone，文件内含 [data-theme='dark'] 令牌块）同样不锁定：
+     *  浅/深两套定义都在文件里，跟随应用明暗切换整窗换肤。 */
     async syncThemeLock(): Promise<void> {
       const key = this.appearance.themeCss
       const variant = this.appearance.themeVariant || 'auto'
       if (!key) {
         this.themeLock = null
         this.themeSwitchLocked = false
+        this.themeDualTone = false
         await this.applyPersistedThemePref()
         return
       }
@@ -292,17 +298,25 @@ export const useUiStore = defineStore('ui', {
       const pinned = variant !== 'auto'
       let lock: 'light' | 'dark' | null = null
       if (family.length === 1) {
-        // 单变体主题：能判定浅/深就强制该模式；灰色等风格变体只禁用切换
+        this.themeDualTone = !!family[0].dualTone
         const only = family[0]
-        if (only.variant === 'light' || only.variant === 'dark') lock = only.variant
-        this.themeSwitchLocked = true
+        if (only.dualTone) {
+          // 单文件双极性主题：跟随应用明暗，不锁定
+          this.themeSwitchLocked = false
+        } else {
+          // 单变体主题：能判定浅/深就强制该模式；灰色等风格变体只禁用切换
+          if (only.variant === 'light' || only.variant === 'dark') lock = only.variant
+          this.themeSwitchLocked = true
+        }
       } else if (pinned) {
         // 多主题但用户固定了变体：明暗切换不再影响显示，禁用
         this.themeSwitchLocked = true
+        this.themeDualTone = false
         const chosen = family.find((t) => t.variantKey === variant)
         if (chosen && (chosen.variant === 'light' || chosen.variant === 'dark')) lock = chosen.variant
       } else {
         this.themeSwitchLocked = hasLight && hasDark ? false : true
+        this.themeDualTone = false
       }
       this.themeLock = lock
       // 锁定只改内存生效值、不落盘：持久化的 theme 仍是用户偏好，

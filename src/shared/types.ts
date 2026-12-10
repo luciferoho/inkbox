@@ -87,6 +87,9 @@ export interface ThemeInfo {
   colorFamily?: boolean
   /** 主题主色（--primary-color 等首个命中值，配色族色板用） */
   color?: string
+  /** 单文件双极性：文件内含 [data-theme='dark'] 令牌块（浅/深两套定义在同一
+   *  文件里）。跟随应用明暗切换整窗换肤，不做单变体锁定 */
+  dualTone?: boolean
 }
 
 /** 插件清单（userData/plugins/<目录>/plugin.json） */
