@@ -89,7 +89,7 @@ import {
 } from '@/editor/color-palette'
 import { cmApplyTextColor, cmCurrentTextColor } from '@/editor/text-color'
 import ColorPalettePanel from '@/components/chrome/ColorPalettePanel.vue'
-import { cmPasteTsv } from '@/editor/tsv-paste'
+import { cmPasteTsv, isTableClipboard } from '@/editor/tsv-paste'
 import {
   parseImageLine,
   applyImageMods,
@@ -669,14 +669,15 @@ function onHostMousedown(): void {
   if (view && !view.hasFocus) view.focus()
 }
 
-/** TSV 粘贴建表/填格（6.4a）：剪贴板 text/plain 含制表符即视为表格数据 */
+/** TSV 粘贴建表/填格（6.4a）：多列看制表符，单列/单格靠 HTML 表格载荷确认 */
 function onHostPasteTsv(e: ClipboardEvent): void {
   if (!view || !e.clipboardData) return
   const el = e.target as HTMLElement | null
   if (!el || !view.dom.contains(el)) return
   const text = e.clipboardData.getData('text/plain')
-  if (!text || !text.includes('\t')) return
-  if (cmPasteTsv(view, text)) {
+  const html = e.clipboardData.getData('text/html')
+  if (!isTableClipboard(text, html)) return
+  if (cmPasteTsv(view, text, html)) {
     e.preventDefault()
     e.stopPropagation()
   }
