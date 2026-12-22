@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import type { EditorView as PMView } from '@milkdown/kit/prose/view'
 import { TextSelection } from '@milkdown/kit/prose/state'
+import { CellSelection } from '@milkdown/kit/prose/tables'
 import { toggleMark } from '@milkdown/kit/prose/commands'
 import { pmViews } from './pm-registry'
 import { curHeadingLevel, pmSetHeading } from './pm-heading'
@@ -19,6 +20,9 @@ import { useUiStore } from '@/stores/ui'
  * 即显（ProseMirror）选中文本时浮现——粗体/斜体/删除线/行内码/高亮/链接/标题级切换。
  * - 仅即显模式（M5 范围即显编辑体验）；源码模式选区不弹
  * - 代码块/公式/HTML 块/yaml/TOC 内选区不弹（那里没有行内格式语义，与右键菜单一致）
+ * - 单元格多选（CellSelection）也弹：cells 模式只给文字颜色按钮（批量上色/清除）
+ * - 时机：按住鼠标拖选期间不弹（会挡住正在划的选区），等 mouseup 选完再开；
+ *   键盘选区（Shift+方向/Ctrl+A）无鼠标参与，即时弹出
  * - 纯按需浮现：选区塌陷/焦点离开编辑器/按 Esc/点条外即收；滚动跟随重定位
  * - 开关：AppConfig.editor.formatBar（默认开），设置页「写作辅助」可关
  */
@@ -44,6 +48,8 @@ export interface FormatBarState {
   canHeading: boolean
   /** 当前选区的文字颜色（供色带按钮与色板高亮活动色） */
   textColor: string | null
+  /** 单元格多选模式（CellSelection）：只提供文字颜色按钮（mark/标题类动作不适用格子） */
+  cells: boolean
 }
 
 export const formatBar = reactive<FormatBarState>({
@@ -54,7 +60,8 @@ export const formatBar = reactive<FormatBarState>({
   heading: null,
   marks: { strong: false, em: false, strike: false, code: false, mark: false, link: false },
   canHeading: true,
-  textColor: null
+  textColor: null,
+  cells: false
 })
 
 export function closeFormatBar(): void {
@@ -101,6 +108,9 @@ function selectionInBlockedNode(view: PMView): boolean {
 let selFrom = -1
 let selTo = -1
 
+/** 左键按住期间（拖选文字/框选单元格/双击选词）不弹条，等 mouseup 选完再开 */
+let pointerSelecting = false
+
 function updateAnchor(view: PMView): void {
   const { from, to } = view.state.selection
   const a = view.coordsAtPos(from)
@@ -112,11 +122,16 @@ function updateAnchor(view: PMView): void {
   formatBar.ayBottom = Math.max(a.bottom, b.bottom)
 }
 
-/** selectionchange 主入口：条件全过才显示，否则收起 */
+/** selectionchange 主入口：条件全过才显示，否则收起。
+ *  按住鼠标拖选期间一律不弹（等 mouseup 选完再开，避免条挡住正在划的选区） */
 function refresh(): void {
   if (isCustomColorPicking()) return
   const ui = useUiStore()
   if (ui.editorPrefs.formatBar === false) {
+    if (formatBar.open) closeFormatBar()
+    return
+  }
+  if (pointerSelecting) {
     if (formatBar.open) closeFormatBar()
     return
   }
@@ -126,10 +141,11 @@ function refresh(): void {
     return
   }
   const sel = view.state.selection
+  const cellSel = sel instanceof CellSelection
   if (
-    !(sel instanceof TextSelection) ||
-    sel.empty ||
-    selectionInBlockedNode(view)
+    (!cellSel && !(sel instanceof TextSelection)) ||
+    (!cellSel && sel.empty) ||
+    (!cellSel && selectionInBlockedNode(view))
   ) {
     if (formatBar.open) closeFormatBar()
     return
@@ -139,19 +155,29 @@ function refresh(): void {
   const { from, to } = sel
   selFrom = from
   selTo = to
-  formatBar.heading = curHeadingLevel(state)
-  formatBar.canHeading =
-    state.selection.$from.parent.type.name === 'paragraph' ||
-    state.selection.$from.parent.type.name === 'heading'
-  formatBar.marks = {
-    strong: M.strong ? state.doc.rangeHasMark(from, to, M.strong) : false,
-    em: M.emphasis ? state.doc.rangeHasMark(from, to, M.emphasis) : false,
-    strike: M.strike_through ? state.doc.rangeHasMark(from, to, M.strike_through) : false,
-    code: M.inlineCode ? state.doc.rangeHasMark(from, to, M.inlineCode) : false,
-    mark: M.mark ? state.doc.rangeHasMark(from, to, M.mark) : false,
-    link: M.link ? state.doc.rangeHasMark(from, to, M.link) : false
+  if (cellSel) {
+    // 单元格多选：只有文字颜色对整批格子有语义（格式动作走右键菜单），其余按钮隐藏
+    formatBar.cells = true
+    formatBar.heading = null
+    formatBar.canHeading = false
+    formatBar.marks = { strong: false, em: false, strike: false, code: false, mark: false, link: false }
+    formatBar.textColor = pmCurrentTextColor(state)
+  } else {
+    formatBar.cells = false
+    formatBar.heading = curHeadingLevel(state)
+    formatBar.canHeading =
+      state.selection.$from.parent.type.name === 'paragraph' ||
+      state.selection.$from.parent.type.name === 'heading'
+    formatBar.marks = {
+      strong: M.strong ? state.doc.rangeHasMark(from, to, M.strong) : false,
+      em: M.emphasis ? state.doc.rangeHasMark(from, to, M.emphasis) : false,
+      strike: M.strike_through ? state.doc.rangeHasMark(from, to, M.strike_through) : false,
+      code: M.inlineCode ? state.doc.rangeHasMark(from, to, M.inlineCode) : false,
+      mark: M.mark ? state.doc.rangeHasMark(from, to, M.mark) : false,
+      link: M.link ? state.doc.rangeHasMark(from, to, M.link) : false
+    }
+    formatBar.textColor = pmCurrentTextColor(state)
   }
-  formatBar.textColor = pmCurrentTextColor(state)
   updateAnchor(view)
   formatBar.open = true
 }
@@ -172,11 +198,21 @@ function onScroll(): void {
 }
 
 function onDocMousedown(e: MouseEvent): void {
+  // 左键按下即进入「正在选」状态：拖选/双击选词期间不弹条（refresh 里拦截），
+  // mouseup 选完再由 scheduleRefresh 打开
+  if (e.button === 0) pointerSelecting = true
   if (!formatBar.open || isCustomColorPicking()) return
   const el = e.target as HTMLElement | null
   // 点在条内不收（按钮点击前不能塌陷 PM 选区；FormatBar.vue 另行 preventDefault）
   if (el?.closest?.('.fmt-bar, .fmt-bar-menu, .fmt-color-pop')) return
   closeFormatBar()
+}
+
+/** 选完（松开左键）才允许条出现；拖出窗口释放时 Chromium 也会把 mouseup 送进页面 */
+function onDocMouseup(): void {
+  if (!pointerSelecting) return
+  pointerSelecting = false
+  scheduleRefresh()
 }
 
 function onDocKeydown(e: KeyboardEvent): void {
@@ -215,6 +251,7 @@ export function initFloatingFormatBar(): void {
   document.addEventListener('selectionchange', scheduleRefresh)
   document.addEventListener('scroll', onScroll, true)
   document.addEventListener('mousedown', onDocMousedown, true)
+  document.addEventListener('mouseup', onDocMouseup)
   document.addEventListener('keydown', onDocKeydown)
   document.addEventListener('focusin', onFocusin)
   window.addEventListener('blur', onWinBlur)
@@ -229,6 +266,8 @@ export function runFormatBarAction(id: string): void {
     closeFormatBar()
     return
   }
+  // 单元格多选模式条上只有文字颜色（走 applyFormatBarTextColor），其余动作不适用
+  if (formatBar.cells) return
   const s = view.state
   const M = s.schema.marks
   if (id === 'link') {
@@ -274,7 +313,8 @@ export function applyFormatBarTextColor(
 
 function refreshAfterAction(view: PMView): void {
   const sel = view.state.selection
-  if (!(sel instanceof TextSelection) || sel.empty) {
+  const cellSel = sel instanceof CellSelection
+  if ((!cellSel && !(sel instanceof TextSelection)) || (!cellSel && sel.empty)) {
     closeFormatBar()
     return
   }
@@ -283,16 +323,25 @@ function refreshAfterAction(view: PMView): void {
   const { state } = view
   const M = state.schema.marks
   const { from, to } = sel
-  formatBar.heading = curHeadingLevel(state)
-  formatBar.marks = {
-    strong: M.strong ? state.doc.rangeHasMark(from, to, M.strong) : false,
-    em: M.emphasis ? state.doc.rangeHasMark(from, to, M.emphasis) : false,
-    strike: M.strike_through ? state.doc.rangeHasMark(from, to, M.strike_through) : false,
-    code: M.inlineCode ? state.doc.rangeHasMark(from, to, M.inlineCode) : false,
-    mark: M.mark ? state.doc.rangeHasMark(from, to, M.mark) : false,
-    link: M.link ? state.doc.rangeHasMark(from, to, M.link) : false
+  if (cellSel) {
+    formatBar.cells = true
+    formatBar.heading = null
+    formatBar.canHeading = false
+    formatBar.marks = { strong: false, em: false, strike: false, code: false, mark: false, link: false }
+    formatBar.textColor = pmCurrentTextColor(state)
+  } else {
+    formatBar.cells = false
+    formatBar.heading = curHeadingLevel(state)
+    formatBar.marks = {
+      strong: M.strong ? state.doc.rangeHasMark(from, to, M.strong) : false,
+      em: M.emphasis ? state.doc.rangeHasMark(from, to, M.emphasis) : false,
+      strike: M.strike_through ? state.doc.rangeHasMark(from, to, M.strike_through) : false,
+      code: M.inlineCode ? state.doc.rangeHasMark(from, to, M.inlineCode) : false,
+      mark: M.mark ? state.doc.rangeHasMark(from, to, M.mark) : false,
+      link: M.link ? state.doc.rangeHasMark(from, to, M.link) : false
+    }
+    formatBar.textColor = pmCurrentTextColor(state)
   }
-  formatBar.textColor = pmCurrentTextColor(state)
   try {
     updateAnchor(view)
   } catch {

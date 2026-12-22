@@ -1787,6 +1787,20 @@ html[data-theme-css] .link-hover-tip-btn:hover {
   cursor: pointer;
 }
 
+/* 不可移动（rowspan 覆盖行等）的把手置灰：视觉占位但不响应拖拽 */
+.luci-tbl-handle.is-disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.luci-tbl-handle.is-disabled:hover,
+.luci-tbl-handle.is-disabled:active {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text-2);
+  cursor: default;
+}
+
 .luci-tbl-handle svg {
   fill: currentColor;
   pointer-events: none;

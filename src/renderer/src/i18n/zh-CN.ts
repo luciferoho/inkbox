@@ -177,6 +177,7 @@ export const zh = {
   'table.gridTip': '选择表格行列',
   'table.dragCol': '拖动调整列顺序',
   'table.dragRow': '拖动调整行顺序',
+  'table.rowDragMerged': '含合并单元格的表格不支持拖拽移动行',
   'table.colSettings': '列设置',
   'table.colEmpty': '第 {n} 列',
   'link.tipCopy': '复制地址',

@@ -2,6 +2,8 @@ import { reactive } from 'vue'
 import { TextSelection } from '@milkdown/kit/prose/state'
 import type { EditorState } from '@milkdown/kit/prose/state'
 import { CellSelection, deleteCellSelection, selectedRect } from '@milkdown/kit/prose/tables'
+import { TableMap } from '@milkdown/kit/prose/tables'
+import { pmRowMoveTarget, pmColSwapOk } from './pm-table-grid'
 import type { EditorView as PmView } from '@milkdown/kit/prose/view'
 import type { EditorView as CmView } from '@codemirror/view'
 import { useUiStore } from '@/stores/ui'
@@ -313,14 +315,20 @@ export function tableMenuTail(targetKind: Target['kind']): TableMenuItem[] {
 export function tableMenuGroups(): TableMenuGroup[] {
   const ro = tableMenu.readOnly
   const { rowBatch, colBatch } = tableMenu
-  // 含合并格的表禁用一切按「矩形网格」假设的列结构操作（行操作不受影响）
+  // 含合并格的表禁用按「矩形网格」假设的操作（排序/重编号/序号列是整表语义）；
+  // 即显侧列移动按交换边界智能判定（canMoveLeft/Right 已折算），对齐网格感知放行；
+  // 源码侧是纯文本变换，对 span 标记不安全，全部维持禁用
   const noColOps = ro || tableMenu.hasMerged
+  const colOpsSafePm = ro || (tableMenu.targetKind !== 'pm' && tableMenu.hasMerged)
+  const alignOff = ro || (tableMenu.targetKind !== 'pm' && tableMenu.hasMerged)
   const rowGroup: TableMenuGroup = {
     id: 'row',
     label: t('table.groupRow'),
     items: [
       { action: 'row-above', label: t('table.addRowAbove'), disabled: ro || !tableMenu.canAbove },
       { action: 'row-below', label: t('table.addRowBelow'), disabled: ro, accel: 'Ctrl+Enter' },
+      // 行移动按交换边界智能判定（canMoveRowUp/Down 已折算 rowspan 跨界，
+      // 仅当目标交换边界被合并格跨越时置灰；源码侧由 context 分支折算）
       { action: 'row-move-up', label: t('table.moveRowUp'), disabled: ro || !tableMenu.canMoveRowUp, accel: 'Alt+↑' },
       { action: 'row-move-down', label: t('table.moveRowDown'), disabled: ro || !tableMenu.canMoveRowDown, accel: 'Alt+↓' },
       rowBatch > 0
@@ -332,23 +340,23 @@ export function tableMenuGroups(): TableMenuGroup[] {
     id: 'col',
     label: t('table.groupCol'),
     items: [
-      { action: 'col-left', label: t('table.addColLeft'), disabled: noColOps },
-      { action: 'col-right', label: t('table.addColRight'), disabled: noColOps },
-      { action: 'col-move-left', label: t('table.moveColLeft'), disabled: noColOps || !tableMenu.canMoveLeft, accel: 'Alt+←' },
-      { action: 'col-move-right', label: t('table.moveColRight'), disabled: noColOps || !tableMenu.canMoveRight, accel: 'Alt+→' },
+      { action: 'col-left', label: t('table.addColLeft'), disabled: colOpsSafePm },
+      { action: 'col-right', label: t('table.addColRight'), disabled: colOpsSafePm },
+      { action: 'col-move-left', label: t('table.moveColLeft'), disabled: colOpsSafePm || !tableMenu.canMoveLeft, accel: 'Alt+←' },
+      { action: 'col-move-right', label: t('table.moveColRight'), disabled: colOpsSafePm || !tableMenu.canMoveRight, accel: 'Alt+→' },
       {
         action: 'col-delete',
         label: colBatch > 0 ? t('table.deleteCols', { n: colBatch }) : t('table.deleteCol'),
-        disabled: noColOps || !tableMenu.canCol
+        disabled: colOpsSafePm || !tableMenu.canCol
       },
       { action: 'col-sort-asc', label: t('table.sortAsc'), disabled: noColOps },
       { action: 'col-sort-desc', label: t('table.sortDesc'), disabled: noColOps },
       { action: 'col-renumber', label: t('table.renumberCol'), disabled: noColOps },
       { sep: true, label: '-' },
-      { action: 'align-left', label: t('table.alignLeft'), disabled: noColOps },
-      { action: 'align-center', label: t('table.alignCenter'), disabled: noColOps },
-      { action: 'align-right', label: t('table.alignRight'), disabled: noColOps },
-      { action: 'align-none', label: t('table.alignNone'), disabled: noColOps }
+      { action: 'align-left', label: t('table.alignLeft'), disabled: alignOff },
+      { action: 'align-center', label: t('table.alignCenter'), disabled: alignOff },
+      { action: 'align-right', label: t('table.alignRight'), disabled: alignOff },
+      { action: 'align-none', label: t('table.alignNone'), disabled: alignOff }
     ]
   }
   const tableGroup: TableMenuGroup = {
@@ -706,16 +714,39 @@ function onContext(e: MouseEvent): void {
     // 落点在单元格边框/滚动壳上时 posAtCoords 可能返回 null：退回按被点单元格取位置，
     // 否则选区停在旧表格，后续「复制表格」会复制错表（用户实测：复制 A 粘出 B）
     let pos = view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? null
+    const clickedCell = el.closest('td, th')
     if (pos == null) {
-      const cellEl = el.closest('td, th')
-      if (cellEl) {
+      if (clickedCell) {
         try {
-          pos = view.posAtDOM(cellEl, 0)
+          pos = view.posAtDOM(clickedCell, 0)
         } catch {
           /* 位置不可解析：保持原选区 */
         }
       }
     }
+    // 落在格内空白/文字右侧时 posAtCoords 给的是格末边界，TextSelection.near
+    // 默认偏后会跨进下一格（右键 A 格却移动了 B 列）：以被点单元格 DOM 校正
+    if (pos != null && clickedCell instanceof HTMLTableCellElement) {
+      try {
+        const cellStart = view.posAtDOM(clickedCell, 0)
+        const $s = view.state.doc.resolve(cellStart)
+        let inCell = false
+        for (let d = $s.depth; d > 0; d--) {
+          const n = $s.node(d)
+          if (n.type.name === 'table_cell' || n.type.name === 'table_header') {
+            const cStart = $s.before(d) + 1
+            const cEnd = $s.after(d) - 1
+            inCell = pos >= cStart && pos <= cEnd
+            if (!inCell) pos = cStart
+            break
+          }
+        }
+        if (!inCell) pos = cellStart
+      } catch {
+        /* 位置不可解析：保持原逻辑 */
+      }
+    }
+
     if (pos != null && pos >= 0 && pos <= view.state.doc.content.size) {
       // 右键点落在已有选区内时保留选区——否则「选中单元格文字 → 右键加粗」会
       // 被这里的落点重置折叠掉，格式动作拿不到选区（表现为点了没反应）
@@ -730,11 +761,40 @@ function onContext(e: MouseEvent): void {
       }
       if (!inside) {
         try {
-          view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))))
+          const doc = view.state.doc
+          // 被点单元格的文档位置（用于校验 near 结果不跨格）
+          let clickCellNodePos = -1
+          if (clickedCell instanceof HTMLTableCellElement) {
+            const $s = doc.resolve(view.posAtDOM(clickedCell, 0))
+            for (let d = $s.depth; d > 0; d--) {
+              const n = $s.node(d)
+              if (n.type.name === 'table_cell' || n.type.name === 'table_header') {
+                clickCellNodePos = $s.before(d)
+                break
+              }
+            }
+          }
+          const cellOf = (p: typeof pos): number => {
+            const $p = doc.resolve(p)
+            for (let d = $p.depth; d > 0; d--) {
+              const n = $p.node(d)
+              if (n.type.name === 'table_cell' || n.type.name === 'table_header') return $p.before(d)
+            }
+            return -1
+          }
+          let targetPos = pos
+          const first = TextSelection.near(doc.resolve(pos))
+          // near 默认向后偏：点在格末边界会跨进下一格——这里校正回被点格起点
+          if (clickCellNodePos >= 0 && cellOf(first.from) !== clickCellNodePos) {
+            targetPos = view.posAtDOM(clickedCell as HTMLTableCellElement, 0)
+          }
+          view.dispatch(view.state.tr.setSelection(TextSelection.near(doc.resolve(targetPos))))
         } catch {
           /* 落点不可解析：保持原选区 */
         }
       }
+
+
     }
     // 行列可删性按落位后的选区复算：表头不可删/不可上方插入、只剩单列时不可删列
     let meta: ReturnType<typeof findTableSelection> = findTableSelection(view)
@@ -753,7 +813,8 @@ function onContext(e: MouseEvent): void {
       }
     }
     const tNode = meta ? view.state.doc.nodeAt(meta.pos) : null
-    const colCount = tNode && tNode.childCount > 0 ? tNode.child(0).childCount : 0
+    // 列数按网格宽算（表头行有 colspan 时子元素数 ≠ 网格列数）
+    const colCount = tNode ? TableMap.get(tNode).width : 0
     const rowCount = tNode ? tNode.childCount : 0
     const span = pmTableSpan(view.state)
     // 单元格合并能力（框选可合并/落点格可拆分/该表已含合并格）
@@ -793,19 +854,36 @@ function onContext(e: MouseEvent): void {
       e.clientY,
       {
         canRow: rowBatch > 0 ? dataRows < rowCount - 1 : (meta?.canDeleteRow ?? false),
-        canCol: mergeCaps.hasMerged ? false : colBatch > 0 ? colBatch < colCount : (meta?.canDeleteCol ?? false),
+        // 加列/删列走 TableMap 感知的原生路径，合并格下也按列数规则判定；
+        // canDeleteCol 自带合并格禁用（工具条共用），合并表改用列数兜底
+        canCol:
+          mergeCaps.hasMerged
+            ? colBatch > 0
+              ? colBatch < colCount
+              : colCount > 1
+            : colBatch > 0
+              ? colBatch < colCount
+              : (meta?.canDeleteCol ?? false),
         rowBatch,
         colBatch,
         canAbove: (meta?.row ?? 0) >= 1,
         // 右键「复制/剪切」：只有存在选中内容（文字选区或单元格多选）才可用
         canCopy: !view.state.selection.empty,
         canCut: !view.state.selection.empty,
-        // 第一列禁左移、最后一列禁右移（与删列的边界一致）
-        canMoveLeft: !mergeCaps.hasMerged && !!meta && meta.col > 0,
-        canMoveRight: !mergeCaps.hasMerged && !!meta && colCount > 0 && meta.col < colCount - 1,
-        // 行移动边界：表头(0)/首个数据行(1)禁上移；末行禁下移（row0 是表头行）
-        canMoveRowUp: !!meta && meta.row >= 2,
-        canMoveRowDown: !!meta && meta.row >= 1 && meta.row < rowCount - 1,
+        // 行移动按交换铺排智能判定：交换后网格无法完整铺排（覆盖错位）才置灰
+        // （表头 0/首数据行 1 不可上移的既有规则保留）
+        canMoveRowUp:
+          !!meta && meta.row >= 2 && !!tNode && pmRowMoveTarget(TableMap.get(tNode), meta.row, -1, 1) != null,
+        canMoveRowDown:
+          !!meta &&
+          meta.row >= 1 &&
+          meta.row < rowCount - 1 &&
+          !!tNode &&
+          pmRowMoveTarget(TableMap.get(tNode), meta.row, 1, 1) != null,
+        // 第一列禁左移、最后一列禁右移（与删列的边界一致）；列交换按边界配对判定
+        canMoveLeft: !!meta && meta.col > 0 && !!tNode && pmColSwapOk(TableMap.get(tNode), meta.col - 1),
+        canMoveRight:
+          !!meta && colCount > 0 && meta.col < colCount - 1 && !!tNode && pmColSwapOk(TableMap.get(tNode), meta.col),
         activeCellBg: pmCurrentCellBg(view.state),
         activeTextColor: pmCurrentTextColor(view.state),
         canMerge: mergeCaps.canMerge,
@@ -904,8 +982,8 @@ function onContext(e: MouseEvent): void {
         canMoveLeft: !cmHasMerged && info.colIndex > 0,
         canMoveRight: !cmHasMerged && info.colIndex < info.colCount - 1,
         // 行移动边界：表头(0)/分隔行(1)/首个数据行(2)禁上移；末行禁下移
-        canMoveRowUp: blockIdx >= 3,
-        canMoveRowDown: blockIdx >= 2 && info.cursorLine < info.endLine,
+        canMoveRowUp: blockIdx >= 3 && !cmHasMerged,
+        canMoveRowDown: blockIdx >= 2 && info.cursorLine < info.endLine && !cmHasMerged,
         activeCellBg: blockIdx === 1 ? null : extractCellBg(splitCells(line.text)[info.colIndex] ?? '').bg,
         activeTextColor: cmCurrentTextColor(view),
         hasMerged: cmHasMerged

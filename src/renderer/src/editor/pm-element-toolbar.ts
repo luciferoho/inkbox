@@ -1,6 +1,7 @@
 import { NodeSelection, Plugin, PluginKey, type EditorState } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import type { Node as PMNode } from '@milkdown/kit/prose/model'
+import { TableMap } from '@milkdown/kit/prose/tables'
 import { tableHasMergedCells } from './wysiwyg-table-merge'
 
 /**
@@ -57,27 +58,38 @@ export function findTableSelection(
 }
 
 /** 表格上下文:光标行列与可删性（结构统计,基于当前 selection）。
- *  导出供表格右键菜单在执行动作时复算（右键已把光标落到点击单元格） */
+ *  导出供表格右键菜单在执行动作时复算（右键已把光标落到点击单元格）。
+ *  col 是网格列（TableMap 定位）：合并格所在行的子元素下标 ≠ 网格列，
+ *  移列/对齐/删列等网格感知操作都按网格列对齐。 */
 export function tableMeta(state: EditorState): Pick<ElToolbarState, 'row' | 'col' | 'canDeleteRow' | 'canDeleteCol'> {
   const $h = state.selection.$head
   let cell: PMNode | null = null
   let row: PMNode | null = null
   let table: PMNode | null = null
+  let cellPos = -1
+  let tablePos = -1
   for (let d = $h.depth; d > 0; d--) {
     const n = $h.node(d)
-    if (n.type.name === 'table_cell' || n.type.name === 'table_header') cell ??= n
+    if (n.type.name === 'table_cell' || n.type.name === 'table_header') {
+      cell ??= n
+      cellPos = $h.before(d)
+    }
     // gfm 表头行是独立类型 table_header_row，漏掉它表头选区算不出列号
     else if (n.type.name === 'table_row' || n.type.name === 'table_header_row') row ??= n
-    else if (n.type.name === 'table') table ??= n
+    else if (n.type.name === 'table') {
+      table ??= n
+      tablePos = $h.before(d)
+    }
   }
   let rowIndex = 0
   let colIndex = 0
   if (table && row) table.forEach((_c, _o, i) => {
     if (_c === row) rowIndex = i
   })
-  if (row && cell) row.forEach((c, _o, i) => {
-    if (c === cell) colIndex = i
-  })
+  if (table && cellPos >= 0 && tablePos >= 0) {
+    // 网格列：覆盖位与 colspan 都按 TableMap 折算（子元素下标在合并行会错位）
+    colIndex = TableMap.get(table).findCell(cellPos - tablePos - 1).left
+  }
   return {
     row: rowIndex,
     col: colIndex,

@@ -398,6 +398,41 @@ body.inkbox-col-dragging * {
   outline: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
+/* 行拖拽占位框：虚线描边标记当前落位（body 层 fixed overlay，不进 PM 管理的
+   表格 DOM——外部属性写入会被 PM DOMObserver 当成文档变更触发行重建） */
+.inkbox-row-drag-indicator {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  outline: 1.5px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: -1.5px;
+}
+
+/* 行拖拽 ghost：拖拽行的克隆浮层，transform 过渡滑行到占位框（同上，body 层）。
+   内部补 .luci-prose 祖先链让主题表格规则照常命中；底色给 --bg 防透字 */
+.inkbox-row-drag-ghost {
+  position: fixed;
+  top: 0;
+  z-index: 91;
+  pointer-events: none;
+  transition: transform 0.18s ease;
+  opacity: 0.92;
+  filter: drop-shadow(0 5px 16px rgba(15, 12, 9, 0.35));
+  border-radius: 6px;
+}
+
+.inkbox-row-drag-ghost .luci-prose {
+  background: transparent;
+}
+
+.inkbox-row-drag-ghost .luci-table-wrap {
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bg);
+}
+
 /* ---------- 侧栏大纲跟随主题（Typora/phycat outline 观感） ----------
    一级行主色加粗、hover 软胶囊+下划线、活动项实底+✦ 闪烁、层级 18px 步长、
    展开⌄/折叠›角标；自动编号沿用主题 --autonum-h{1..6}（未定义的变体不编号）。
