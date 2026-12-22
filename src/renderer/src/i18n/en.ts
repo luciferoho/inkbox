@@ -175,6 +175,7 @@ export const en: MsgSchema = {
   'table.gridTip': 'Choose table size',
   'table.dragCol': 'Drag to reorder column',
   'table.dragRow': 'Drag to reorder row',
+  'table.rowDragMerged': 'Rows can not be dragged in tables with merged cells',
   'table.colSettings': 'Column settings',
   'table.colEmpty': 'Column {n}',
   'link.tipCopy': 'Copy',

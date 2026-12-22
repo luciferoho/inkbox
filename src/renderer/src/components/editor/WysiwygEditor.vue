@@ -41,7 +41,7 @@ import { history } from '@milkdown/kit/plugin/history'
 import { $prose, callCommand } from '@milkdown/kit/utils'
 import { NodeSelection, TextSelection, type EditorState } from '@milkdown/kit/prose/state'
 import { Fragment, Slice, type Node as PMNode } from '@milkdown/kit/prose/model'
-import { addRowAfter, addRowBefore, deleteRow } from '@milkdown/kit/prose/tables'
+import { addRowAfter, addRowBefore, deleteRow, CellSelection, TableMap } from '@milkdown/kit/prose/tables'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { lift } from '@milkdown/kit/prose/commands'
 import { liftListItem, sinkListItem } from '@milkdown/kit/prose/schema-list'
@@ -96,6 +96,7 @@ import {
   widthsFromDom,
 } from '@/editor/table-widths'
 import { pmTableSpan, registerPmTableExecutor, type TableMenuAction } from '@/editor/table-context-menu'
+import { pmRowMoveOk, pmRowMoveTarget, pmColMovePlan, pmColSwapOk } from '@/editor/pm-table-grid'
 import { registerPmSmartPaste } from '@/editor/paste-smart'
 import { cellSelectionClipboard } from '@/editor/table-cell-copy'
 import { normalizeTables, cellSortCmp, gfmTable } from '@/editor/table-utils'
@@ -599,36 +600,44 @@ function handleKeys(view: EditorView, event: KeyboardEvent): boolean {
     }
   }
 
-  /* 表格内 Alt+方向键：整行/整列移动（Typora 同键位，与右键菜单同语义） */
+  /* 表格内 Alt+方向键：整行/整列移动（Typora 同键位，与右键菜单同语义）。
+     行/列移动按交换边界智能放行（movePmRow/movePmColumn 内部自判：合并格
+     不跨界就动，跨界就拒绝），此处无需按整表合并与否一刀切 */
   if (event.altKey && !event.ctrlKey && !event.metaKey && inTable(state)) {
     const meta = findTableSelection(view)
     if (meta) {
-      // 含合并格的表禁用列移动（矩形下标假设）；行移动不受影响
-      const merged =
-        event.key === 'ArrowLeft' || event.key === 'ArrowRight'
-          ? (() => {
-              const n = view.state.doc.nodeAt(meta.pos)
-              return !!n && n.type.name === 'table' && tableHasMergedCells(n)
-            })()
-          : false
       let moved = false
+      let toRow = meta.row
       if (event.key === 'ArrowUp' && meta.row >= 2) {
-        moved = movePmRow(view, meta.pos, meta.row, meta.row - 1)
+        // 移动目标取方向上最近的可铺排位置（可能跨过合并块一次到位）
+        const tblNode = view.state.doc.nodeAt(meta.pos)
+        const to = tblNode ? pmRowMoveTarget(TableMap.get(tblNode), meta.row, -1, 1) : null
+        if (to != null) {
+          toRow = to
+          moved = movePmRow(view, meta.pos, meta.row, to)
+        }
       } else if (event.key === 'ArrowDown') {
-        moved = movePmRow(view, meta.pos, meta.row, meta.row + 1)
-      } else if (event.key === 'ArrowLeft' && meta.col > 0 && !merged) {
+        const tblNode = view.state.doc.nodeAt(meta.pos)
+        const to = tblNode ? pmRowMoveTarget(TableMap.get(tblNode), meta.row, 1, 1) : null
+        if (to != null) {
+          toRow = to
+          moved = movePmRow(view, meta.pos, meta.row, to)
+        }
+      } else if (event.key === 'ArrowLeft' && meta.col > 0) {
+        toRow = meta.row
         moved = movePmColumn(view, meta.pos, meta.col, meta.col - 1)
-      } else if (event.key === 'ArrowRight' && !merged) {
+      } else if (event.key === 'ArrowRight') {
+        toRow = meta.row
         moved = movePmColumn(view, meta.pos, meta.col, meta.col + 1)
       }
       if (moved) {
         event.preventDefault()
-        const toRow =
-          event.key === 'ArrowUp' ? meta.row - 1 : event.key === 'ArrowDown' ? meta.row + 1 : meta.row
         const toCol =
           event.key === 'ArrowLeft' ? meta.col - 1 : event.key === 'ArrowRight' ? meta.col + 1 : meta.col
         // 行移动用带落点验证的精确定位（collapseTableSelection 的复合偏移在行交换后
-        // 会滑出表格——连续 Alt+↑/↓ 就错行）；列移动不改变行列地址，沿用原实现
+        // 会滑出表格——连续 Alt+↑/↓ 就错行）；toRow 必须用真实落位（跨合并块
+        // 的移动可能一次跳过多行，写死 ±1 会让光标留在别的行上）；列移动不改变
+        // 行列地址，沿用原实现
         if (toRow !== meta.row) selectPmTableCell(view, meta.pos, toRow, toCol)
         else collapseTableSelection(view, toRow, toCol)
         return true
@@ -1348,8 +1357,7 @@ function startColDrag(view: EditorView, table: HTMLTableElement, startCol: numbe
   // 让「拖一次」= 恰好一个撤销步（undo 回拖拽前、redo 恢复结果）
   const startNode = view.state.doc.nodeAt(tablePos)
   if (!startNode || startNode.type.name !== 'table') return
-  // 含合并格的表禁用列序拖拽（逐相邻列交换假设每行列数一致）
-  if (tableHasMergedCells(startNode)) return
+  // 合并格不再整表禁拖：movePmColumn 按交换边界判定（colspan 跨界处拖拽自然停住）
   tblDragging = true
 
   let active = false
@@ -1489,27 +1497,73 @@ let rowHandleLayer: HTMLDivElement | null = null
 let rowHandleBtn: HTMLButtonElement | null = null
 let rowHandleTable: HTMLTableElement | null = null
 let rowHandleIndex = -1
+let rowHandleMovable = true
 
 /** 列设置浮层状态（表头左侧按钮点击展开：展示所有列名与拖拽手柄） */
 const colSettingsOpen = ref(false)
 const colSettingsPop = ref<HTMLDivElement | null>(null)
 const colSettingsPos = ref({ left: 0, top: 0 })
-const colSettingsItems = ref<Array<{ index: number; label: string }>>([])
+const colSettingsItems = ref<Array<{ index: number; label: string; movable: boolean }>>([])
 const colSettingsDrag = ref<{ from: number; over: number; dy: number; itemH: number } | null>(null)
 let colSettingsTable: HTMLTableElement | null = null
 
-function readTableColItems(table: HTMLTableElement): Array<{ index: number; label: string }> {
+function readTableColItems(table: HTMLTableElement): Array<{ index: number; label: string; movable: boolean }> {
   const header = table.rows[0]
   if (!header) return []
-  const items: Array<{ index: number; label: string }> = []
+  // 每个表头格的网格列与可交换性（与左右邻列任一交换铺排合法即可拖；
+  // 解析失败按可拖处理，movePmColumn 内部仍会拦）
+  const grid = headerGridCols(table)
+  const items: Array<{ index: number; label: string; movable: boolean }> = []
   for (let i = 0; i < header.cells.length; i++) {
-    const raw = (header.cells[i].textContent ?? '').replace(/\s+/g, ' ').trim()
+    const raw = (header.cells[i].textContent ?? '').replace(/s+/g, ' ').trim()
+    const g = grid ? grid.lefts[i] : null
+    const movable =
+      !grid || g == null
+        ? true
+        : (g > 0 && pmColSwapOk(grid.map, g - 1)) || (g + 1 < grid.map.width && pmColSwapOk(grid.map, g))
     items.push({
       index: i,
-      label: raw || t('table.colEmpty', { n: i + 1 })
+      label: raw || t('table.colEmpty', { n: i + 1 }),
+      movable
     })
   }
   return items
+}
+
+/** 表头各格的网格列与该表 TableMap（解析失败返回 null） */
+function headerGridCols(table: HTMLTableElement): { map: TableMap; lefts: number[] } | null {
+  const view = getView()
+  const header = table.rows[0]
+  if (!view || !header?.cells.length) return null
+  try {
+    const $c = view.state.doc.resolve(view.posAtDOM(header.cells[0], 0))
+    let tablePos = -1
+    for (let d = $c.depth; d > 0; d--) {
+      if ($c.node(d).type.name === 'table') {
+        tablePos = $c.before(d)
+        break
+      }
+    }
+    if (tablePos < 0) return null
+    const node = view.state.doc.nodeAt(tablePos)
+    if (!node) return null
+    const map = TableMap.get(node)
+    const lefts: number[] = []
+    for (let i = 0; i < header.cells.length; i++) {
+      const $cc = view.state.doc.resolve(view.posAtDOM(header.cells[i], 0))
+      for (let dd = $cc.depth; dd > 0; dd--) {
+        const role = $cc.node(dd).type.spec.tableRole
+        if (role === 'cell' || role === 'header_cell') {
+          lefts.push(map.findCell($cc.before(dd) - tablePos - 1).left)
+          break
+        }
+      }
+    }
+    if (lefts.length !== header.cells.length) return null
+    return { map, lefts }
+  } catch {
+    return null
+  }
 }
 
 function colSettingsItemStyle(idx: number): Record<string, string> {
@@ -1546,11 +1600,8 @@ function toggleColSettings(table: HTMLTableElement, anchorBtn: HTMLButtonElement
   }
   const items = readTableColItems(table)
   if (!items.length) return
-  // 含合并格的表禁用列设置（拖拽重排按矩形网格下标交换，会挪错覆盖位）
-  const merged = Array.from(table.rows).some((row) =>
-    Array.from(row.cells).some((c) => (c.colSpan || 1) > 1 || (c.rowSpan || 1) > 1)
-  )
-  if (merged) return
+  // 合并格不再整表禁开列设置：拖拽重排由 movePmColumn 按交换边界判定，
+  // 跨界处拖拽自然停住（不产生错位）
   colSettingsTable = table
   colSettingsItems.value = items
   colSettingsDrag.value = null
@@ -1569,6 +1620,7 @@ function toggleColSettings(table: HTMLTableElement, anchorBtn: HTMLButtonElement
 }
 
 function onColSettingsItemMouseDown(fromIdx: number, e: MouseEvent): void {
+  if (colSettingsItems.value[fromIdx]?.movable === false) return // 不可交换列：置灰即无操作
   if (e.button !== 0) return
   e.preventDefault()
   e.stopPropagation()
@@ -1672,6 +1724,7 @@ function buildHandleLayer(cls: string, btnCls: string, icon: string, title: stri
     if (cls.includes('col') && colHandleTable) {
       toggleColSettings(colHandleTable, btn)
     } else if (rowHandleTable && rowHandleIndex >= 1) {
+      if (!rowHandleMovable) return // 合并覆盖行等不可拖：把手置灰即无操作
       const table = rowHandleTable
       const row = rowHandleIndex
       hideTableHandles()
@@ -1786,10 +1839,35 @@ function showRowHandle(table: HTMLTableElement, index: number): void {
   rowHandleIndex = index
   rowHandleLayer.style.display = ''
   rowHandleBtn.dataset.row = String(index)
+  // 可拖性：与上/下相邻行任一交换铺排合法即可拖；都不合法（合并覆盖行等）
+  // 把手置灰占位，按下不启动拖拽
+  rowHandleMovable = rowHandleMovableAt(getView(), table, index)
+  rowHandleBtn.classList.toggle('is-disabled', !rowHandleMovable)
   // 贴表格左侧，空间不足时钳在编辑区内侧（不越出内容区）
   const left = tableRect.left - TBL_HANDLE_W - 6
   rowHandleBtn.style.left = `${Math.round(hostRect ? Math.max(hostRect.left + 2, left) : left)}px`
   rowHandleBtn.style.top = `${Math.round(r.top + r.height / 2 - TBL_HANDLE_H / 2)}px`
+}
+
+/** 当前行能否移动（与上/下相邻行任一交换铺排合法）；表头行恒不可拖 */
+function rowHandleMovableAt(view: ReturnType<typeof getView>, table: HTMLTableElement, index: number): boolean {
+  if (!view || index < 1) return false
+  try {
+    const $cell = view.state.doc.resolve(view.posAtDOM(table.rows[index].cells[0] ?? table.rows[index], 0))
+    for (let d = $cell.depth; d > 0; d--) {
+      if ($cell.node(d).type.name === 'table') {
+        const tp = $cell.before(d)
+        const node = view.state.doc.nodeAt(tp)
+        if (!node) return true
+        const map = TableMap.get(node)
+        return pmRowMoveTarget(map, index, -1, 1) != null || pmRowMoveTarget(map, index, 1, 1) != null
+      }
+    }
+  } catch {
+    /* DOM 与文档失配：按可拖处理（movePmRow 内部仍会拦） */
+    return true
+  }
+  return true
 }
 
 /** 宿主 mousemove：按当前悬浮单元格刷新列/行把手（各只保留一个） */
@@ -2347,6 +2425,65 @@ function pmAddRowWithSerial(
   return { ok, serialCols }
 }
 
+/** 合并格表的删列（网格感知，单事务）：不走选区矩形——selectCol 的列选区在
+ *  「跨列格覆盖目标列」时矩形会扩到覆盖格起点（positionAt 返回覆盖锚格），
+ *  deleteColumn 按矩形整块删就会连相邻列一起删（实测多删）。算法与
+ *  prosemirror-tables removeColumn 一致：删除列上的格子若同时覆盖相邻列
+ *  （colspan 跨越删除边界）只收缩 colspan，否则整格删除；rowspan 覆盖的行
+ *  由 row += rowspan 跳过。从右往左逐列删避免位置漂移，一次 Ctrl+Z 完整撤销 */
+function removeColSpanAttrs(attrs: Record<string, unknown>, pos: number): Record<string, unknown> {
+  const colspan = Number(attrs.colspan ?? 1)
+  const result: Record<string, unknown> = { ...attrs, colspan: colspan - 1 }
+  const colwidth = attrs.colwidth as number[] | null | undefined
+  if (Array.isArray(colwidth)) {
+    const next = colwidth.slice()
+    next.splice(pos, 1)
+    result.colwidth = next.some((w) => w > 0) ? next : null
+  }
+  return result
+}
+
+function deletePmColsGrid(view: EditorView, tablePos: number, left: number, right: number): boolean {
+  const table = view.state.doc.nodeAt(tablePos)
+  if (!table || table.type.name !== 'table') return false
+  const map = TableMap.get(table)
+  if (right <= left || left < 0 || right > map.width || right - left >= map.width) return false
+  const tableStart = tablePos + 1
+  const tr = view.state.tr
+  for (let c = right - 1; c >= left; c--) {
+    const cur = tr.doc.nodeAt(tablePos)
+    if (!cur || cur.type.name !== 'table') return false
+    const curMap = TableMap.get(cur)
+    const mapStart = tr.mapping.maps.length
+    for (let row = 0; row < curMap.height; ) {
+      const index = row * curMap.width + c
+      const pos = curMap.map[index]
+      const cell = cur.nodeAt(pos)
+      if (!cell) {
+        row++
+        continue
+      }
+      const rowspan = Number(cell.attrs.rowspan ?? 1) || 1
+      // 横向跨越删除边界（colspan 盖到相邻列）只收缩跨度，不删格
+      const straddle =
+        (c > 0 && curMap.map[index - 1] === pos) || (c < curMap.width - 1 && curMap.map[index + 1] === pos)
+      if (straddle) {
+        tr.setNodeMarkup(
+          tr.mapping.slice(mapStart).map(tableStart + pos),
+          null,
+          removeColSpanAttrs(cell.attrs, c - curMap.colCount(pos))
+        )
+      } else {
+        const start = tr.mapping.slice(mapStart).map(tableStart + pos)
+        tr.delete(start, start + cell.nodeSize)
+      }
+      row += rowspan
+    }
+  }
+  view.dispatch(tr.scrollIntoView())
+  return true
+}
+
 /** 删除当前行 + 序号列自动重排（合在同一事务，一次 Ctrl+Z 完整撤销） */
 function pmDeleteRowWithSerial(view: EditorView): boolean {
   const meta = findTableSelection(view)
@@ -2384,14 +2521,19 @@ function collapseTableSelection(view: EditorView, row: number, col: number): voi
   if (!table) return
   const r = Math.min(Math.max(0, row), table.childCount - 1)
   const rowNode = table.child(r)
-  const c = Math.min(Math.max(0, col), rowNode.childCount - 1)
+  // col 按网格列解析（colspan 游标找覆盖格；被覆盖的行落到前一格）
+  const c = Math.min(Math.max(0, col), Math.max(0, rowNode.childCount - 1))
   let rowOffset = 0
   let cellOffset = 0
   table.forEach((rNode, rOff, rIdx) => {
     if (rIdx !== r) return
     rowOffset = rOff
-    rNode.forEach((_cell, cOff, cIdx) => {
-      if (cIdx === c) cellOffset = cOff
+    let cursor = 0
+    rNode.forEach((cell, cOff, cIdx) => {
+      const span = Number(cell.attrs.colspan ?? 1) || 1
+      if (cursor <= c && c < cursor + span) cellOffset = cOff
+      if (cIdx === rowNode.childCount - 1 && cursor + span <= c) cellOffset = cOff
+      cursor += span
     })
   })
   const $pos = view.state.doc.resolve(t.pos + 1 + rowOffset + 1 + cellOffset + 1)
@@ -2494,16 +2636,24 @@ function setColumnAlign(
 ): boolean {
   const table = view.state.doc.nodeAt(tablePos)
   if (!table || table.type.name !== 'table') return false
+  // 网格感知：凡矩形覆盖目标网格列的格子都设置对齐（合并格在其覆盖列上
+  // 一并对齐）；子元素下标在合并行会错位，不能按 childIndex 取列
+  const map = TableMap.get(table)
+  const tableStart = tablePos + 1
   const tr = view.state.tr
   let changed = false
-  table.forEach((row, rowOffset) => {
-    row.forEach((cell, cellOffset, cellIndex) => {
-      if (cellIndex !== col || cell.attrs.alignment === value) return
-      const pos = tablePos + 1 + rowOffset + 1 + cellOffset
-      tr.setNodeMarkup(pos, null, { ...cell.attrs, alignment: value })
-      changed = true
-    })
-  })
+  const seen = new Set<number>()
+  for (let i = 0; i < map.map.length; i++) {
+    const pos = map.map[i]
+    if (seen.has(pos)) continue
+    seen.add(pos)
+    const rect = map.findCell(pos)
+    if (rect.left > col || rect.right - 1 < col) continue
+    const cell = table.nodeAt(pos)
+    if (!cell || cell.attrs.alignment === value) continue
+    tr.setNodeMarkup(tableStart + pos, null, { ...cell.attrs, alignment: value })
+    changed = true
+  }
   if (!changed) return false
   view.dispatch(tr.scrollIntoView())
   return true
@@ -2515,10 +2665,16 @@ function elTableAlign(how: 'left' | 'center' | 'right' | 'none'): void {
   setColumnAlign(view, t.pos, t.col, how === 'none' ? null : how)
 }
 
-/** 整列移动到目标位置（splice 语义：把第 from 列拔出插到 to 处）。
- *  右键「左移/右移此列」与表头拖拽共用：alignment 等 cell attrs 跟随节点走，
- *  单事务可撤销。recordHistory=false 供拖拽逐帧交换（松手时回滚重放，
- *  保证一次 Ctrl+Z 撤销整段拖拽）；scroll=false 避免与拖动争滚动条。 */
+/** 列移动（网格感知，计划+铺排双重校验）：
+ *  ①pmColMovePlan 模拟 from→to 后每格的新列位并整表铺排校验（覆盖位随锚格
+ *    移动、放置算法把行内其余格子补到正确列位；铺排不齐/挤偏即拒绝）；
+ *  ②按计划把每行孩子按新列位排序后写回（单事务可撤销）。
+ *  右键「左移/右移此列」、Alt+←/→、列设置拖拽与表头拖拽共用。 */
+/** 列移动（网格感知，计划+铺排双重校验）：
+ *  ①pmColMovePlan 模拟 from→to 后每格的新列位并整表铺排校验（覆盖位随锚格
+ *    移动、放置算法把行内其余格子补到正确列位；铺排不齐/挤偏即拒绝）；
+ *  ②按计划把每行孩子按新列位排序后写回（单事务可撤销）。
+ *  右键「左移/右移此列」、Alt+←/→、列设置拖拽与表头拖拽共用。 */
 function movePmColumn(
   view: EditorView,
   tablePos: number,
@@ -2529,26 +2685,29 @@ function movePmColumn(
   const { scroll = true, recordHistory = true } = opts
   const table = view.state.doc.nodeAt(tablePos)
   if (!table || table.type.name !== 'table') return false
-  if (table.childCount < 1) return false
-  const colCount = table.child(0).childCount
-  if (from === to || from < 0 || to < 0 || from >= colCount || to >= colCount) return false
+  const map = TableMap.get(table)
+  const plan = pmColMovePlan(map, from, to)
+  if (!plan.ok) return false
   const tr = view.state.tr
-  table.forEach((row, rowOffset) => {
-    // 行列数不足（异常表格）跳过，不影响其余行对齐交换
-    if (row.childCount < colCount) return
-    const cells: PMNode[] = []
-    row.forEach((cell) => cells.push(cell))
-    cells.splice(to, 0, cells.splice(from, 1)[0])
+  // 注意 table.forEach 第二参是累计内容偏移、第三参才是行号：plan 按行号索引
+  table.forEach((row, rowOffset, rowIndex) => {
+    const newCols = plan.newCols[rowIndex]
+    if (!newCols || newCols.length !== row.childCount) return
+    const pairs: Array<{ newCol: number; node: PMNode }> = []
+    row.forEach((cell) => {
+      pairs.push({ newCol: newCols[pairs.length], node: cell })
+    })
+    const reordered = [...pairs].sort((x, y) => x.newCol - y.newCol).map((x) => x.node)
+    const changed = reordered.some((n, i) => n !== row.child(i))
+    if (!changed) return
     const rowPos = tablePos + 1 + rowOffset
-    tr.replaceWith(rowPos, rowPos + row.nodeSize, row.copy(Fragment.fromArray(cells)))
+    tr.replaceWith(rowPos, rowPos + row.nodeSize, row.copy(Fragment.fromArray(reordered)))
   })
   if (!recordHistory) tr.setMeta('addToHistory', false)
   view.dispatch(scroll ? tr.scrollIntoView() : tr)
   return true
 }
 
-/** 批量删行（多选矩形覆盖的数据行）：表头不可删，至少留一行数据（schema 要求
- *  table_row+）。单事务（含序号列自动重排），一次 Ctrl+Z 恢复 */
 function deletePmRows(view: EditorView, tablePos: number, top: number, bottom: number): boolean {
   const table = view.state.doc.nodeAt(tablePos)
   if (!table || table.type.name !== 'table') return false
@@ -2611,24 +2770,17 @@ function movePmRow(
   if (from < 1 || to < 1 || from === to || from >= table.childCount || to >= table.childCount) {
     return false
   }
+  // 行移动按交换铺排感知放行（pmRowMoveOk）：合并格不波及移动行就放行，
+  // 覆盖错位才拒绝；支持跨过合并块的非相邻移动（拖拽/Alt+方向/右键菜单
+  // 共用本函数，一处判定全覆盖）
+  if (!pmRowMoveOk(TableMap.get(table), from, to)) return false
   const serialCols = detectPmSerialColumns(table)
-  const rowPos = (idx: number): number => {
-    let p = tablePos + 1
-    for (let i = 0; i < idx; i++) p += table.child(i).nodeSize
-    return p
-  }
-  const rowFrom = table.child(from)
-  const rowTo = table.child(to)
-  const posFrom = rowPos(from)
-  const posTo = rowPos(to)
+  const rows: PMNode[] = []
+  table.forEach((row) => rows.push(row))
+  const movedRow = rows.splice(from, 1)[0]
+  rows.splice(to, 0, movedRow)
   const tr = view.state.tr
-  if (to > from) {
-    tr.replaceWith(posTo, posTo + rowTo.nodeSize, rowFrom)
-    tr.replaceWith(posFrom, posFrom + rowFrom.nodeSize, rowTo)
-  } else {
-    tr.replaceWith(posFrom, posFrom + rowFrom.nodeSize, rowTo)
-    tr.replaceWith(posTo, posTo + rowTo.nodeSize, rowFrom)
-  }
+  tr.replaceWith(tablePos, tablePos + table.nodeSize, table.copy(Fragment.fromArray(rows)))
   applyPmSerialRenumber(tr, tablePos, serialCols)
   if (!recordHistory) tr.setMeta('addToHistory', false)
   view.dispatch(scroll ? tr.scrollIntoView() : tr)
@@ -2636,7 +2788,10 @@ function movePmRow(
 }
 
 /** 行序拖拽（行把手）：从第 startRow 行开始上下拖动，跨行时逐相邻步交换。
- *  与列拖拽同语义——逐帧交换不入历史，松手回滚后以单一历史项重放。 */
+ *  与列拖拽同语义——逐帧交换不入历史，松手回滚后以单一历史项重放。
+ *  动画与占位全在 body 层浮层（ghost 克隆行滑行 + 虚线占位框），不写 PM 管的
+ *  表格 DOM——外部属性写入会被 PM DOMObserver 当成文档变更，触发行重建把
+ *  动画样式瞬间抹掉（startColDrag 注释里同款教训，实测复现）。 */
 function startRowDrag(view: EditorView, table: HTMLTableElement, startRow: number, startY: number): void {
   const rows = table.rows
   if (!rows[startRow] || startRow < 1 || startRow >= rows.length) return
@@ -2655,12 +2810,15 @@ function startRowDrag(view: EditorView, table: HTMLTableElement, startRow: numbe
   if (tablePos < 0) return
   const startNode = view.state.doc.nodeAt(tablePos)
   if (!startNode || startNode.type.name !== 'table') return
+  // 合并格不再整表禁拖：movePmRow 按交换边界判定（rowspan 跨界处拖拽自然停住）
   tblDragging = true
 
   let active = false
   let moved = false
   let cur = startRow
   let indicator: HTMLDivElement | null = null
+  let ghost: HTMLDivElement | null = null
+  let ghostPlaced = false
 
   /** 指针 y 落在哪一行（按实时 rects；交换后行位置已变，必须重算） */
   const rowAtY = (y: number): number => {
@@ -2680,12 +2838,67 @@ function startRowDrag(view: EditorView, table: HTMLTableElement, startRow: numbe
     indicator.style.width = `${r.width}px`
     indicator.style.height = `${r.height}px`
   }
+  /** ghost 克隆行：拖拽行的样式克隆进 body 层浮层（补齐 .luci-prose 祖先链让
+   *  主题表格规则照常命中），每次交换后 transform 过渡滑到当前槽位——内容
+   *  即时交换（PM），视觉行平滑跟手 */
+  const buildGhost = (): void => {
+    const row = table.rows[startRow]
+    if (!row) return
+    const tableRect = table.getBoundingClientRect()
+    const trRect = row.getBoundingClientRect()
+    // 克隆环境的纵向 padding/行高与原表有出入：显式钉住原行高，内容按既有
+    // vertical-align 对齐，保证占位与原行等高（用户反馈：高度尽量一致）
+    const rowH = Math.round(trRect.height)
+    const widths = Array.from(row.cells).map((c) => c.getBoundingClientRect().width)
+    ghost = document.createElement('div')
+    ghost.className = 'inkbox-row-drag-ghost'
+    const prose = document.createElement('div')
+    prose.className = 'luci-prose'
+    prose.style.padding = '0'
+    prose.style.margin = '0'
+    const wrap = document.createElement('div')
+    wrap.className = 'luci-table-wrap'
+    const gt = document.createElement('table')
+    gt.style.width = `${Math.round(tableRect.width)}px`
+    gt.style.tableLayout = 'fixed'
+    gt.style.height = `${rowH}px`
+    const tbodyEl = document.createElement('tbody')
+    const clone = row.cloneNode(true) as HTMLTableRowElement
+    clone.style.height = `${rowH}px`
+    Array.from(clone.cells).forEach((c, i) => {
+      ;(c as HTMLElement).style.width = `${Math.round(widths[i] ?? 0)}px`
+    })
+    tbodyEl.appendChild(clone)
+    gt.appendChild(tbodyEl)
+    wrap.appendChild(gt)
+    prose.appendChild(wrap)
+    ghost.appendChild(prose)
+    ghost.style.left = `${tableRect.left}px`
+    ghost.style.width = `${tableRect.width}px`
+    document.body.appendChild(ghost)
+    // 首次定位无过渡直接落位（避免从 0,0 飞入），下一帧起才启用滑行
+    ghost.style.transition = 'none'
+    ghost.style.transform = `translate3d(0, ${Math.round(trRect.top)}px, 0)`
+    void ghost.offsetHeight
+    ghost.style.transition = ''
+    ghostPlaced = true
+  }
+  const moveGhost = (): void => {
+    if (!ghost || !ghostPlaced) return
+    const row = table.rows[Math.min(cur, table.rows.length - 1)]
+    if (!row) return
+    const r = row.getBoundingClientRect()
+    ghost.style.transform = `translate3d(0, ${Math.round(r.top)}px, 0)`
+  }
   const cleanup = (): void => {
     window.removeEventListener('mousemove', onMove)
     window.removeEventListener('mouseup', onUp)
     document.body.classList.remove('inkbox-col-dragging')
     indicator?.remove()
     indicator = null
+    ghost?.remove()
+    ghost = null
+    ghostPlaced = false
     tblDragging = false
   }
   const onMove = (ev: MouseEvent): void => {
@@ -2699,24 +2912,27 @@ function startRowDrag(view: EditorView, table: HTMLTableElement, startRow: numbe
       document.body.classList.add('inkbox-col-dragging')
       window.getSelection()?.removeAllRanges()
       indicator = document.createElement('div')
-      indicator.className = 'inkbox-col-drag-indicator'
+      indicator.className = 'inkbox-row-drag-indicator'
       document.body.appendChild(indicator)
+      buildGhost()
+      moveIndicator()
     }
     ev.preventDefault()
     window.getSelection()?.removeAllRanges()
     const hover = rowAtY(ev.clientY)
     if (hover < 1 || hover === cur) {
       moveIndicator()
+      moveGhost()
       return
     }
-    while (cur !== hover && cur >= 1 && table.isConnected) {
-      const dir: -1 | 1 = hover > cur ? 1 : -1
-      if (cur + dir < 1) break
-      if (!movePmRow(view, tablePos, cur, cur + dir, { recordHistory: false, scroll: false })) break
-      cur += dir
+    // 目标行一次到位（movePmRow 内部铺排校验：跨界/覆盖错位自动拒绝，
+    // 拖拽在最近合法位置停住；支持隔着合并块直接跳到目标行）
+    if (movePmRow(view, tablePos, cur, hover, { recordHistory: false, scroll: false })) {
+      cur = hover
       moved = true
     }
     moveIndicator()
+    moveGhost()
   }
   const onUp = (): void => {
     if (active && moved && cur !== startRow) {
@@ -2748,18 +2964,20 @@ function selectPmTableCell(
   const table = view.state.doc.nodeAt(tablePos)
   if (!table || row < 0 || row >= table.childCount) return
   const rowNode = table.child(row)
-  if (col < 0 || col >= rowNode.childCount) return
-  let rowOff = -1
+  // col 是网格列：按 colspan 游标找覆盖该列的子节点（合并行子元素下标错位）
   let cellOff = -1
-  table.forEach((rNode, rOff2, rIdx) => {
-    if (rIdx === row) {
-      rowOff = rOff2
-      rNode.forEach((_c, cOff2, cIdx) => {
-        if (cIdx === col) cellOff = cOff2
-      })
-    }
+  let cursor = 0
+  rowNode.forEach((cell, cOff2) => {
+    const span = Number(cell.attrs.colspan ?? 1) || 1
+    if (cellOff < 0 && col >= cursor && col < cursor + span) cellOff = cOff2
+    cursor += span
   })
-  if (rowOff < 0 || cellOff < 0) return
+  if (cellOff < 0) return
+  let rowOff = -1
+  table.forEach((rNode, rOff2, rIdx) => {
+    if (rIdx === row) rowOff = rOff2
+  })
+  if (rowOff < 0) return
   // table开口 → 行开口 → 单元格开口 → 段落内容
   const $pos = view.state.doc.resolve(tablePos + 1 + rowOff + 1 + cellOff + 2)
   if (!$pos.parent.isTextblock) return
@@ -2787,8 +3005,9 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number, cell
     fn()
     return true
   }
-  // 含合并格的表禁用一切按「矩形网格」假设的列结构操作（行操作走 prosemirror-tables
-  // 原生命令，TableMap 感知 rowspan，无需禁用）
+  // 合并格智能判定（按操作是否被 span 波及，不再整表一刀切）：
+  // 加列/删列/对齐/行列移动走 TableMap 感知或边界判定路径，安全放行；
+  // 排序/重编号/序号列是整表矩形语义，仍由 mergedGuard 拦下
   const mergedGuard = (view: ReturnType<typeof getView>): boolean => {
     if (!view) return false
     const pos = tablePos ?? findTableSelection(view)?.pos
@@ -2852,8 +3071,67 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number, cell
       const view = getView()
       const t = view ? findTableSelection(view) : null
       if (!view || !t) return false
-      // 合并表禁用删列（矩形下标假设）；删行/删表不受影响
-      if (action === 'col-delete' && mergedGuard(view)) return false
+      // 合并表删列改走 prosemirror-tables 原生逐列删除（TableMap 感知 rowspan，
+      // 跨行/跨列格自动收缩）：框选多列从右往左逐列删避免索引漂移；普通表继续走
+      // deletePmCols 矩形直删
+      if (action === 'col-delete' && mergedGuard(view)) {
+        const table = view.state.doc.nodeAt(t.pos)
+        if (!table || table.type.name !== 'table') return false
+        const map = TableMap.get(table)
+        const span = pmTableSpan(view.state)
+        let left: number
+        let right: number
+        if (span && span.right - span.left > 1) {
+          left = span.left
+          right = span.right
+        } else {
+          // 单列：取光标所在格的网格列（合并格的子元素下标 ≠ 网格列）
+          const { $from } = view.state.selection
+          let cellDepth = -1
+          for (let d = $from.depth; d > 0; d--) {
+            const role = $from.node(d).type.spec.tableRole
+            if (role === 'cell' || role === 'header_cell') {
+              cellDepth = d
+              break
+            }
+          }
+          if (cellDepth < 0) return false
+          // TableMap 以表内相对位置建图：绝对文档位置要先减去表格开口
+          const cellPos = $from.before(cellDepth) - (t.pos + 1)
+          const rect = map.findCell(cellPos)
+          left = rect.left
+          right = rect.right
+        }
+        if (right - left >= map.width) return false
+        if (!deletePmColsGrid(view, t.pos, left, right)) return false
+        const after = view.state.doc.nodeAt(t.pos)
+        selectPmTableCell(
+          view,
+          t.pos,
+          Math.max(0, Math.min(t.row, after ? after.childCount - 1 : 0)),
+          Math.max(0, Math.min(left, after ? after.child(0).childCount - 1 : 0))
+        )
+        return true
+      }
+      // 合并表批量删行改走原生 deleteRow 逐行删（TableMap 感知 rowspan，
+      // 锚格自动收缩覆盖），从下往上避免位置漂移；deletePmRows 是纯矩形
+      // 直删，对 rowspan 不安全。普通表继续走 deletePmRows（含序号重排）
+      if (action === 'row-delete' && mergedGuard(view)) {
+        const spanRows = pmTableSpan(view.state)
+        const top = spanRows ? Math.max(spanRows.top, 1) : Math.max(t.row, 1)
+        const bottom = spanRows ? spanRows.bottom : t.row + 1
+        const tbl = view.state.doc.nodeAt(t.pos)
+        if (!tbl || bottom - top >= tbl.childCount) return false
+        for (let r = bottom - 1; r >= top; r--) {
+          const m = TableMap.get(view.state.doc.nodeAt(t.pos)!)
+          const a = view.state.doc.resolve(t.pos + 1 + m.positionAt(r, 0, view.state.doc.nodeAt(t.pos)!))
+          const b = view.state.doc.resolve(t.pos + 1 + m.positionAt(r, m.width - 1, view.state.doc.nodeAt(t.pos)!))
+          view.dispatch(view.state.tr.setSelection(CellSelection.rowSelection(b, a)))
+          const okDel = deleteRow(view.state, (tr2) => view.dispatch(tr2))
+          if (!okDel) return false
+        }
+        return true
+      }
       const span = pmTableSpan(view.state)
       if (span && action === 'row-delete' && span.bottom - span.top > 1) {
         return deletePmRows(view, span.pos, span.top, span.bottom)
@@ -2876,7 +3154,7 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number, cell
       const view = getView()
       const meta = view ? findTableSelection(view) : null
       if (!view || !meta) return false
-      if (mergedGuard(view)) return false
+      // movePmColumn 按交换边界自判（跨界返回 false），无需整表合并守卫
       const to = meta.col + (action === 'col-move-left' ? -1 : 1)
       return movePmColumn(view, meta.pos, meta.col, to)
     }
@@ -2885,7 +3163,11 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number, cell
       const view = getView()
       const meta = view ? findTableSelection(view) : null
       if (!view || !meta) return false
-      const to = meta.row + (action === 'row-move-up' ? -1 : 1)
+      // 目标取方向上最近的可铺排位置（可能跨过合并块一次到位）
+      const tblNode = view.state.doc.nodeAt(meta.pos)
+      const dir = action === 'row-move-up' ? -1 : 1
+      const to = tblNode ? pmRowMoveTarget(TableMap.get(tblNode), meta.row, dir, 1) : null
+      if (to == null) return false
       const ok = movePmRow(view, meta.pos, meta.row, to)
       if (ok) selectPmTableCell(view, meta.pos, to, meta.col)
       return ok
@@ -2898,7 +3180,7 @@ function executeTableMenuAction(action: TableMenuAction, tablePos?: number, cell
       const view = getView()
       const meta = view ? findTableSelection(view) : null
       if (!view || !meta) return false
-      if (mergedGuard(view)) return false
+      // setColumnAlign 网格感知（覆盖目标列的格子一并设置），合并格无需拦
       const how = action === 'align-none' ? null : (action.slice(6) as 'left' | 'center' | 'right')
       return setColumnAlign(view, meta.pos, meta.col, how)
     }
@@ -3776,7 +4058,7 @@ watch(
               v-for="item in colSettingsItems"
               :key="item.index"
               class="col-settings-item"
-              :class="{ 'is-dragging': colSettingsDrag?.from === item.index }"
+              :class="{ 'is-dragging': colSettingsDrag?.from === item.index, 'is-disabled': item.movable === false }"
               :style="colSettingsItemStyle(item.index)"
               :title="$t('table.dragCol')"
               @mousedown="onColSettingsItemMouseDown(item.index, $event)"
@@ -3994,6 +4276,16 @@ watch(
 
 .col-settings-item:hover {
   background: var(--bg-soft);
+}
+
+.col-settings-item.is-disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.col-settings-item.is-disabled .col-settings-grip {
+  color: var(--text-2);
+  cursor: default;
 }
 
 .col-settings-item:hover .col-settings-grip {
