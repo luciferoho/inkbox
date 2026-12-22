@@ -15,7 +15,7 @@ import { cmListBlockAt, cmMoveListItem } from './cm-commands'
 import { pmInList, pmMoveListItem } from './list-move'
 import { tryPmSmartPaste } from './paste-smart'
 import { cmPasteTsv } from './tsv-paste'
-import { readClipboardText } from '@/services/clipboard'
+import { readClipboardRich } from '@/services/clipboard'
 import {
   cmFenceLang,
   cmFormatCodeBlock,
@@ -308,7 +308,7 @@ export function runTextMenuAction(id: string): void {
 
 async function pasteViaClipboard(target: 'pm' | 'cm'): Promise<void> {
   try {
-    const text = await readClipboardText()
+    const { text, html } = await readClipboardRich()
     if (!text) return
     const v = target === 'pm' ? livePm() : liveCm()
     if (!v) return
@@ -316,13 +316,13 @@ async function pasteViaClipboard(target: 'pm' | 'cm'): Promise<void> {
       const view = v as PMView
       if (!(view.state.selection instanceof TextSelection)) return
       // 与 Ctrl+V 同一套解析（TSV 建表 / 多行 Markdown 结构）；不接管才纯文本插入
-      if (tryPmSmartPaste(view, text)) return
+      if (tryPmSmartPaste(view, text, html)) return
       const { from, to } = view.state.selection
       view.dispatch(view.state.tr.insertText(text, from, to))
     } else {
       const view = v as NonNullable<ReturnType<typeof cmViews>>[number]
       // TSV（Excel/单元格区域复制）在源码侧按表格数据填充
-      if (cmPasteTsv(view, text)) return
+      if (cmPasteTsv(view, text, html)) return
       const head = view.state.selection.main.head
       view.dispatch(
         view.state.update({

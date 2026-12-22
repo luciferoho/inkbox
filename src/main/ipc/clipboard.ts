@@ -12,6 +12,44 @@ import { clipboard, ClipboardItem, ipcMain } from 'electron'
  */
 export function registerClipboardIpc(): void {
   ipcMain.handle('clipboard:read-text', async (): Promise<string> => clipboard.readText())
+  // 读文本 + HTML：单列/单格单元格复制没有制表符，需要 HTML 表格载荷确认来源
+  ipcMain.handle(
+    'clipboard:read-rich',
+    async (): Promise<{ text: string; html: string }> => {
+      let text = ''
+      let html = ''
+      try {
+        const items = await clipboard.read()
+        const read = async (item: (typeof items)[number], mime: string): Promise<string> => {
+          if (!item.types.includes(mime)) return ''
+          try {
+            const data: unknown = await item.getType(mime)
+            if (typeof data === 'string') return data
+            if (data && typeof (data as Blob).text === 'function') {
+              return await (data as Blob).text()
+            }
+          } catch {
+            /* 该格式读取失败按空处理 */
+          }
+          return ''
+        }
+        for (const item of items) {
+          if (!text) text = await read(item, 'text/plain')
+          if (!html) html = await read(item, 'text/html')
+        }
+      } catch {
+        /* 富读取失败退回纯文本 */
+      }
+      if (!text) {
+        try {
+          text = await clipboard.readText()
+        } catch {
+          /* ignore */
+        }
+      }
+      return { text, html }
+    }
+  )
   ipcMain.handle('clipboard:write-text', async (_e, text: string): Promise<void> => {
     await clipboard.writeText(text)
   })

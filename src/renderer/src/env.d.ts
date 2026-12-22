@@ -61,6 +61,7 @@ interface Window {
     }
     clipboard: {
       readText(): Promise<string>
+      readRich(): Promise<{ text: string; html: string }>
       writeText(text: string): Promise<void>
       writeRich(text: string, html?: string): Promise<void>
     }

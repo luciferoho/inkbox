@@ -30,7 +30,7 @@ import { pmMergeCapabilities } from './wysiwyg-table-merge'
 import { cmdBold, cmdInlineCode, cmdItalic, cmdLink, cmdStrike } from './cm-commands'
 import { tryPmSmartPaste } from './paste-smart'
 import { pmClipboardData } from './table-cell-copy'
-import { readClipboardText } from '@/services/clipboard'
+import { readClipboardRich } from '@/services/clipboard'
 import { cmPasteTsv } from './tsv-paste'
 import {
   clearColWidths,
@@ -621,8 +621,9 @@ function runClipboardAction(view: PmView | CmView, action: 'cut' | 'copy' | 'pas
   }
   void (async () => {
     let text = ''
+    let html = ''
     try {
-      text = await readClipboardText()
+      ;({ text, html } = await readClipboardRich())
     } catch {
       useUiStore().showToast(t('table.pasteFailed'))
       return
@@ -645,14 +646,14 @@ function runClipboardAction(view: PmView | CmView, action: 'cut' | 'copy' | 'pas
       }
       if (!(pm.state.selection instanceof TextSelection)) return
       // 多行 Markdown / TSV 走与 Ctrl+V 相同的解析链路（表格能真正变成表格）
-      if (tryPmSmartPaste(pm, text)) return
+      if (tryPmSmartPaste(pm, text, html)) return
       const { from, to } = pm.state.selection
       pm.dispatch(pm.state.tr.insertText(text, from, to))
       return
     }
     const cm = view as CmView
     // TSV（Excel/本应用复制的单元格区域）按表格数据填充，而不是当普通文本插入
-    if (cmPasteTsv(cm, text)) return
+    if (cmPasteTsv(cm, text, html)) return
     const head = cm.state.selection.main.head
     cm.dispatch({
       changes: { from: head, insert: text },

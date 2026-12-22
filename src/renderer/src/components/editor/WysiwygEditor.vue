@@ -67,7 +67,7 @@ import { createWysiwygImagePlugin } from '@/editor/pm-wysiwyg-image'
 import { createPasteLinkPlugin } from '@/editor/paste-link'
 import { openTableGrid } from '@/editor/table-grid'
 import { pmMoveListItem, pmMoveBlock } from '@/editor/list-move'
-import { pmPasteTsv } from '@/editor/tsv-paste'
+import { isTableClipboard, pmPasteTsv } from '@/editor/tsv-paste'
 import { pmViews } from '@/editor/pm-registry'
 import { pmFormatCodeBlock } from '@/editor/code-format'
 import { pmDuplicate } from '@/editor/duplicate'
@@ -2061,8 +2061,8 @@ async function copyImgSrc(): Promise<void> {
 
 const imgTip = ref<{ x: number; y: number; w: number; text: string } | null>(null)
 
-/** TSV 粘贴建表/填格（6.4a）：剪贴板 text/plain 含制表符即视为表格数据——
- *  表格内从光标格起填充、表格外自动建表。代码块内不接管（原样文本） */
+/** TSV 粘贴建表/填格（6.4a）：剪贴板带制表符（多列）或 HTML 表格载荷（单列/单格）
+ *  即视为表格数据——表格内从落点格起填充、表格外自动建表。代码块内不接管（原样文本） */
 function onHostPasteTsv(e: ClipboardEvent): void {
   const view = getView()
   if (!view || !e.clipboardData) return
@@ -2070,8 +2070,9 @@ function onHostPasteTsv(e: ClipboardEvent): void {
   if (!el || !view.dom.contains(el)) return
   if (inCodeBlock(view.state)) return
   const text = e.clipboardData.getData('text/plain')
-  if (!text || !text.includes('\t')) return
-  if (pmPasteTsv(view, text)) {
+  const html = e.clipboardData.getData('text/html')
+  if (!isTableClipboard(text, html)) return
+  if (pmPasteTsv(view, text, html)) {
     e.preventDefault()
     e.stopPropagation()
   }
@@ -2148,9 +2149,9 @@ function pasteMarkdownStructured(view: EditorView, text: string): boolean {
 
 /** 右键「粘贴」的智能路径：与 Ctrl+V 同一套规则（TSV 建表 / Markdown 结构）。
  *  返回 false 时调用方退回纯文本插入。 */
-function pasteSmartText(view: EditorView, text: string): boolean {
+function pasteSmartText(view: EditorView, text: string, html?: string): boolean {
   if (!text || inCodeBlock(view.state)) return false
-  if (text.includes('\t')) return pmPasteTsv(view, text)
+  if (isTableClipboard(text, html)) return pmPasteTsv(view, text, html)
   return pasteMarkdownStructured(view, text)
 }
 

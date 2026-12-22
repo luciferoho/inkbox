@@ -94,6 +94,22 @@ export function installBrowserMock(): void {
           return ''
         }
       },
+      readRich: async () => {
+        try {
+          const items = await navigator.clipboard.read()
+          let text = ''
+          let html = ''
+          for (const item of items) {
+            for (const type of item.types) {
+              if (type === 'text/plain' && !text) text = await (await item.getType(type)).text()
+              else if (type === 'text/html' && !html) html = await (await item.getType(type)).text()
+            }
+          }
+          return { text, html }
+        } catch {
+          return { text: '', html: '' }
+        }
+      },
       writeText: async (text: string) => {
         await navigator.clipboard.writeText(text)
       },

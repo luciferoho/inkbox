@@ -11,6 +11,7 @@
 
 interface ClipboardBridge {
   readText(): Promise<string>
+  readRich?(): Promise<{ text: string; html: string }>
   writeText(text: string): Promise<void>
   writeRich(text: string, html?: string): Promise<void>
 }
@@ -35,6 +36,36 @@ export async function readClipboardText(): Promise<string> {
   } catch {
     return ''
   }
+}
+
+/** 读剪贴板文本 + HTML（单列表格粘贴需要 HTML 表格载荷确认来源）；失败项为空串 */
+export async function readClipboardRich(): Promise<{ text: string; html: string }> {
+  const b = bridge()
+  if (b?.readRich) {
+    try {
+      const r = await b.readRich()
+      if (r && (r.text || r.html)) return { text: r.text ?? '', html: r.html ?? '' }
+    } catch {
+      /* 落到 navigator */
+    }
+  }
+  if (typeof navigator.clipboard?.read === 'function') {
+    try {
+      const items = await navigator.clipboard.read()
+      let text = ''
+      let html = ''
+      for (const item of items) {
+        for (const type of item.types) {
+          if (type === 'text/plain' && !text) text = await (await item.getType(type)).text()
+          else if (type === 'text/html' && !html) html = await (await item.getType(type)).text()
+        }
+      }
+      if (text || html) return { text, html }
+    } catch {
+      /* 退回 readText */
+    }
+  }
+  return { text: await readClipboardText(), html: '' }
 }
 
 /** 写纯文本；返回是否成功 */

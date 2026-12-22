@@ -1,5 +1,5 @@
 import { TextSelection, type Transaction } from '@milkdown/kit/prose/state'
-import { CellSelection } from '@milkdown/kit/prose/tables'
+import { CellSelection, selectedRect } from '@milkdown/kit/prose/tables'
 import { Fragment, type Node as PMNode, type Schema } from '@milkdown/kit/prose/model'
 import type { EditorView as PMView } from '@milkdown/kit/prose/view'
 import type { EditorView as CmView } from '@codemirror/view'
@@ -16,24 +16,49 @@ import { tableHasMergedCells } from './wysiwyg-table-merge'
 
 /**
  * TSV 粘贴 → 表格（M6 6.4a，Typora 行为）：
- * - 剪贴板 text/plain 含制表符即视为表格数据（Excel/网页表格的纯文本形态）
- * - 表格内：从光标所在格起逐格填充；越出的行加在表尾、越出的列补在右侧；
- *   光标在表头/分隔行时数据从首个数据行开始落（表头不长数据）
- * - 表格外：即显自动建 N×M 表插到当前块后（空段落原地替换）；源码生成归一
- *   管道表文本（前后保证空行分隔）
+ * - 剪贴板 text/plain 含制表符（多列）或带 text/html 表格载荷（单列/单格）即视为
+ *   表格数据（Excel/网页表格/本应用单元格复制的两种形态）
+ * - 表格内：从光标所在格（多选时取选区左上格）起逐格填充；越出的行加在表尾、
+ *   越出的列补在右侧；光标在表头/分隔行时数据从首个数据行开始落（表头不长数据）
+ * - 表格外：即显自动建 N×M 表插到光标所在文本块之后（空段落原地替换，仍在列表项/
+ *   引用等容器内）；源码生成归一管道表文本（前后保证空行分隔）
  * - 单元格内 | 转义为 \|、换行拍平成空格，保证不破坏表格结构
  */
 
-export function parseTsv(text: string): string[][] | null {
-  if (!text.includes('\t')) return null
-  const rows = text
-    .replace(/\r\n?/g, '\n')
-    .replace(/\n+$/, '')
-    .split('\n')
-    .filter((line) => line.length > 0)
-    .map((line) => line.split('\t').map((c) => c.replace(/\|/g, '\\|').replace(/\n/g, ' ')))
-  if (rows.length === 0 || rows[0].length < 2) return null
-  return rows
+const HTML_TABLE_RE = /<table[\s>]/i
+
+const escapeCell = (c: string): string => c.replace(/\|/g, '\\|').replace(/\n/g, ' ')
+
+/** 剪贴板是否携带表格数据：多列 TSV 看制表符；单列/单格纯文本无区分度，
+ *  必须由 HTML 表格载荷佐证（否则普通多行文本会被误当成表格） */
+export function isTableClipboard(text: string, html?: string): boolean {
+  if (text.includes('\t')) return true
+  return !!html && HTML_TABLE_RE.test(html) && text.trim().length > 0
+}
+
+export function parseTsv(text: string, html?: string): string[][] | null {
+  if (text.includes('\t')) {
+    const rows = text
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n+$/, '')
+      .split('\n')
+      .filter((line) => line.length > 0)
+      .map((line) => line.split('\t').map(escapeCell))
+    if (rows.length === 0 || rows[0].length < 2) return null
+    return rows
+  }
+  // 单列（含单格）：靠 HTML 表格确认来源。结尾换行按 HTML 表格行数裁掉，
+  // 避免把末尾「空单元格」误删（本应用 copy 输出不带结尾换行，Excel 常带）
+  if (!html || !HTML_TABLE_RE.test(html) || !text.trim()) return null
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const htmlRows = (html.match(/<tr[\s>]/gi) ?? []).length
+  if (htmlRows > 0) {
+    while (lines.length > htmlRows && lines[lines.length - 1] === '') lines.pop()
+  } else {
+    while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop()
+  }
+  if (!lines.length) return null
+  return lines.map((line) => [escapeCell(line)])
 }
 
 /** TSV 行 → 归一形态管道表（首行表头 + 分隔行，无对齐标记） */
@@ -112,33 +137,55 @@ function focusCell(tr: Transaction, tablePos: number, row: number, col: number):
   }
 }
 
-export function pmPasteTsv(view: PMView, text: string): boolean {
-  const rows = parseTsv(text)
+export function pmPasteTsv(view: PMView, text: string, html?: string): boolean {
+  const rows = parseTsv(text, html)
   if (!rows) return false
   const { state } = view
   const { $from } = state.selection
   const schema = state.schema
 
-  // 光标所在表格与单元格坐标（不在表格内 → 建表插入）
-  let tableDepth = -1
-  let cellDepth = -1
-  for (let d = $from.depth; d > 0; d--) {
-    const n = $from.node(d)
-    if (cellDepth < 0 && (n.type.name === 'table_cell' || n.type.name === 'table_header'))
-      cellDepth = d
-    if (n.type.name === 'table') {
-      tableDepth = d
-      break
+  // 目标表格与落点格：
+  // - 单元格多选按选区左上格（CellSelection 的 $from 指向 head 格，即最后点到/
+  //   拖到的末格，直接拿 $from 会从选区右下角起填）
+  // - 否则取光标所在格（不在表格内 → 建表插入）
+  let table: PMNode | null = null
+  let tablePos = -1
+  let r0 = 0
+  let c0 = 0
+  if (state.selection instanceof CellSelection) {
+    const rect = selectedRect(state)
+    tablePos = rect.tableStart - 1
+    table = state.doc.nodeAt(tablePos)
+    if (!table) return false
+    r0 = rect.top
+    c0 = rect.left
+  } else {
+    let tableDepth = -1
+    let cellDepth = -1
+    for (let d = $from.depth; d > 0; d--) {
+      const n = $from.node(d)
+      if (cellDepth < 0 && (n.type.name === 'table_cell' || n.type.name === 'table_header'))
+        cellDepth = d
+      if (n.type.name === 'table') {
+        tableDepth = d
+        break
+      }
+    }
+    if (tableDepth >= 0) {
+      table = $from.node(tableDepth)
+      tablePos = $from.before(tableDepth)
+      // index(d) 是「node(d) 内容里的序号」：表格内容里是行号、行内容里是格号。
+      // 原先写成 index(cellDepth)/index(cellDepth-1) 取到的是段落号与格号，
+      // 导致无论光标在哪都从第 0 行第 0 格开始填（覆盖表头）。
+      r0 = $from.index(tableDepth)
+      c0 = $from.index(cellDepth - 1)
     }
   }
   // 含合并格的表不接管：fillTable 按矩形网格重建整表，会拆掉已有合并
-  if (tableDepth >= 0) {
-    const t = $from.node(tableDepth)
-    if (tableHasMergedCells(t)) return false
-  }
-  if (tableDepth < 0) {
-    // 表格外：建表插到当前块后（当前块为空段落则原地替换；空文档插在 0）
-    const table = (() => {
+  if (table && tableHasMergedCells(table)) return false
+  if (!table) {
+    // 表格外：建表插到光标所在文本块之后（空段落原地替换；空文档插在 0）
+    const tableNode = (() => {
       const w = Math.max(...rows.map((r) => r.length))
       const pad = (r: string[]): string[] => {
         const c = [...r]
@@ -163,30 +210,49 @@ export function pmPasteTsv(view: PMView, text: string): boolean {
       return schema.nodes.table.create(null, out)
     })()
     const tr = state.tr
-    let tablePos: number
+    let pos: number
     if ($from.depth === 0) {
-      tr.insert(0, table)
-      tablePos = 0
-    } else if ($from.node(1).type.name === 'paragraph' && !$from.node(1).textContent.trim()) {
-      tablePos = $from.before(1)
-      tr.replaceWith(tablePos, $from.after(1), table)
+      tr.insert(0, tableNode)
+      pos = 0
     } else {
-      tablePos = $from.after(1)
-      tr.insert(tablePos, table)
+      // 找光标所在文本块（段落/标题），块级粘贴落在该块之后、所属容器之内
+      let tbDepth = -1
+      for (let d = $from.depth; d > 0; d--) {
+        if ($from.node(d).isTextblock) {
+          tbDepth = d
+          break
+        }
+      }
+      if (tbDepth > 0) {
+        const container = $from.node(tbDepth - 1)
+        const idx = $from.index(tbDepth - 1)
+        const block = $from.node(tbDepth)
+        const replaceEmpty =
+          block.type.name === 'paragraph' &&
+          !block.textContent.trim() &&
+          container.canReplaceWith(idx, idx + 1, tableNode.type)
+        if (replaceEmpty) {
+          pos = $from.before(tbDepth)
+          tr.replaceWith(pos, $from.after(tbDepth), tableNode)
+        } else if (container.canReplaceWith(idx + 1, idx + 1, tableNode.type)) {
+          pos = $from.after(tbDepth)
+          tr.insert(pos, tableNode)
+        } else {
+          // 极端结构放不下表：退回顶层、当前顶层块之后
+          pos = $from.after(1)
+          tr.insert(pos, tableNode)
+        }
+      } else {
+        pos = $from.after(1)
+        tr.insert(pos, tableNode)
+      }
     }
-    focusCell(tr, tablePos, Math.min(rows.length - 1, 0), 0)
+    focusCell(tr, pos, 0, 0)
     view.dispatch(tr.scrollIntoView())
     return true
   }
 
-  // 表格内：从光标格起填充（PM 无分隔行，表头行粘贴即填表头格）
-  const table = $from.node(tableDepth)
-  const tablePos = $from.before(tableDepth)
-  // index(d) 是「node(d) 内容里的序号」：表格内容里是行号、行内容里是格号。
-  // 原先写成 index(cellDepth)/index(cellDepth-1) 取到的是段落号与格号，
-  // 导致无论光标在哪都从第 0 行第 0 格开始填（覆盖表头）。
-  const r0 = $from.index(tableDepth)
-  const c0 = $from.index(cellDepth - 1)
+  // 表格内：从落到格起填充（PM 无分隔行，表头行粘贴即填表头格）
   const serialCols = detectPmSerialColumns(table)
   const nextTable = fillTable(table, rows, r0, c0)
   const tr = state.tr
@@ -233,8 +299,8 @@ export function pmPasteTsv(view: PMView, text: string): boolean {
 
 /* ---------- 源码侧 ---------- */
 
-export function cmPasteTsv(view: CmView, text: string): boolean {
-  const rows = parseTsv(text)
+export function cmPasteTsv(view: CmView, text: string, html?: string): boolean {
+  const rows = parseTsv(text, html)
   if (!rows) return false
   const { state } = view
   const head = state.selection.main.head

@@ -11,7 +11,7 @@
  */
 import type { EditorView as PmView } from '@milkdown/kit/prose/view'
 
-export type PmSmartPaste = (view: PmView, text: string) => boolean
+export type PmSmartPaste = (view: PmView, text: string, html?: string) => boolean
 
 let pmSmartPaste: PmSmartPaste | null = null
 
@@ -20,6 +20,6 @@ export function registerPmSmartPaste(fn: PmSmartPaste | null): void {
 }
 
 /** 尝试按结构化方式粘贴；false = 不接管，调用方走纯文本插入 */
-export function tryPmSmartPaste(view: PmView, text: string): boolean {
-  return pmSmartPaste ? pmSmartPaste(view, text) : false
+export function tryPmSmartPaste(view: PmView, text: string, html?: string): boolean {
+  return pmSmartPaste ? pmSmartPaste(view, text, html) : false
 }

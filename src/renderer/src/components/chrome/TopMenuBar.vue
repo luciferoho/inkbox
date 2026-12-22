@@ -16,7 +16,7 @@ import { cmViews } from '@/editor/cm-registry'
 import { pmViews } from '@/editor/pm-registry'
 import { tryPmSmartPaste } from '@/editor/paste-smart'
 import { cmPasteTsv } from '@/editor/tsv-paste'
-import { readClipboardText } from '@/services/clipboard'
+import { readClipboardRich } from '@/services/clipboard'
 
 type MenuId = 'file' | 'edit' | 'paragraph' | 'format' | 'view' | 'theme' | 'help'
 
@@ -162,18 +162,18 @@ async function execPaste(): Promise<void> {
   const kind = activeEditor()
   if (!kind) return
   try {
-    const text = await readClipboardText()
+    const { text, html } = await readClipboardRich()
     if (!text) return
     if (kind === 'pm') {
       const view = livePm()
       if (!view) return
-      if (tryPmSmartPaste(view, text)) return
+      if (tryPmSmartPaste(view, text, html)) return
       const { from, to } = view.state.selection
       view.dispatch(view.state.tr.insertText(text, from, to))
     } else {
       const view = liveCm()
       if (!view) return
-      if (cmPasteTsv(view, text)) return
+      if (cmPasteTsv(view, text, html)) return
       const head = view.state.selection.main.head
       view.dispatch(
         view.state.update({
