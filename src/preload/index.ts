@@ -92,6 +92,8 @@ const api = {
    *  右键菜单这类路径会写不进去或读到旧内容，统一走这里 */
   clipboard: {
     readText: (): Promise<string> => ipcRenderer.invoke('clipboard:read-text'),
+    readRich: (): Promise<{ text: string; html: string }> =>
+      ipcRenderer.invoke('clipboard:read-rich'),
     writeText: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write-text', text),
     writeRich: (text: string, html?: string): Promise<void> =>
       ipcRenderer.invoke('clipboard:write-rich', text, html)

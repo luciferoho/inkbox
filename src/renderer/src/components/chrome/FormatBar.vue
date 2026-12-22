@@ -136,7 +136,9 @@ function toggleMark(id: string): void {
       @contextmenu.prevent
     >
       <!-- 图标统一：全条一套线稿（同 24 网格、同线宽、同 14px 视觉体量），与表格工具条/代码块工具栏同语言 -->
+      <!-- 单元格多选（cells）：只有文字颜色对整批格子有语义，其余按钮隐藏 -->
       <button
+        v-if="!formatBar.cells"
         class="fmt-btn"
         :class="{ on: formatBar.marks.strong }"
         :title="$t('sc.bold')"
@@ -148,6 +150,7 @@ function toggleMark(id: string): void {
         </svg>
       </button>
       <button
+        v-if="!formatBar.cells"
         class="fmt-btn"
         :class="{ on: formatBar.marks.em }"
         :title="$t('sc.italic')"
@@ -160,6 +163,7 @@ function toggleMark(id: string): void {
         </svg>
       </button>
       <button
+        v-if="!formatBar.cells"
         class="fmt-btn"
         :class="{ on: formatBar.marks.strike }"
         :title="$t('sc.strike')"
@@ -172,6 +176,7 @@ function toggleMark(id: string): void {
         </svg>
       </button>
       <button
+        v-if="!formatBar.cells"
         class="fmt-btn"
         :class="{ on: formatBar.marks.code }"
         :title="$t('sc.inlineCode')"
@@ -184,6 +189,7 @@ function toggleMark(id: string): void {
         </svg>
       </button>
       <button
+        v-if="!formatBar.cells"
         class="fmt-btn"
         :class="{ on: formatBar.marks.mark }"
         :title="$t('block.highlight')"
@@ -207,6 +213,7 @@ function toggleMark(id: string): void {
         <span class="fmt-color-bar" :style="{ background: indicatorColor }" />
       </button>
       <button
+        v-if="!formatBar.cells"
         class="fmt-btn"
         :title="$t('sc.link')"
         @click="toggleMark('link')"
