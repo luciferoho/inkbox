@@ -74,9 +74,12 @@ export function modsToStyle(mods: ImageMods): string {
   const s: string[] = []
   if (mods.width) s.push(`width:${mods.width}`)
   if (mods.height) s.push(`height:${mods.height}`)
-  if (mods.align === 'center') s.push('display:block', 'margin-inline:auto')
-  else if (mods.align === 'right') s.push('display:block', 'margin-left:auto', 'margin-right:0')
-  else if (mods.align === 'left') s.push('display:block', 'margin-right:auto', 'margin-left:0')
+  // 块级对齐图带上下外边距：贴图默认 |center → display:block 后与列表/段落
+  // 贴死（margin 0），补 margin-block 与段落间距节奏一致；相邻外边距折叠后
+  // 实际间隙 ≈ 0.6em
+  if (mods.align === 'center') s.push('display:block', 'margin-block:0.6em', 'margin-inline:auto')
+  else if (mods.align === 'right') s.push('display:block', 'margin-block:0.6em', 'margin-left:auto', 'margin-right:0')
+  else if (mods.align === 'left') s.push('display:block', 'margin-block:0.6em', 'margin-right:auto', 'margin-left:0')
   return s.join(';')
 }
 

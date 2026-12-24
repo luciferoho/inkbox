@@ -2126,3 +2126,12 @@ html[data-theme-css] .wysiwyg-host .luci-prose .luci-table-wrap[data-has-widths]
   width: max-content;
   max-width: none;
 }
+
+/* 块级对齐图的段落：PM 的 ProseMirror-separator（inline 0×0 边界标记）跟在
+   块图后自成一个匿名行盒，继承正文行高把段落撑出大段残高——即显与预览的
+   图片间距不一致（即显多 ~30px）的根因。图片段无文本，行高归零塌掉残量；
+   行内图（文字段落）不含块级 img，不受此规则影响 */
+.wysiwyg-host .luci-prose p:has(> img[style*='display:block']),
+.wysiwyg-host .luci-prose p:has(> img[style*='display: block']) {
+  line-height: 0;
+}

@@ -812,9 +812,10 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
     for (const t of alt.slice(pipe + 1).split('|')) {
       const tk = t.trim()
       if (/^(left|center|right)$/i.test(tk)) {
-        if (tk.toLowerCase() === 'center') styles.push('display:block', 'margin-inline:auto')
-        else if (tk.toLowerCase() === 'right') styles.push('display:block', 'margin-left:auto', 'margin-right:0')
-        else styles.push('display:block', 'margin-right:auto', 'margin-left:0')
+        // margin-block 与即显 modsToStyle 同步：块级对齐图与列表/段落保持间距节奏
+        if (tk.toLowerCase() === 'center') styles.push('display:block', 'margin-block:0.6em', 'margin-inline:auto')
+        else if (tk.toLowerCase() === 'right') styles.push('display:block', 'margin-block:0.6em', 'margin-left:auto', 'margin-right:0')
+        else styles.push('display:block', 'margin-block:0.6em', 'margin-right:auto', 'margin-left:0')
       } else if (/^\d+(\.\d+)?%$/.test(tk)) width = tk
       else {
         const wh = /^(\d+)x(\d+)$/.exec(tk)
