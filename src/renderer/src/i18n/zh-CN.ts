@@ -252,6 +252,8 @@ export const zh = {
   'img.delete': '删除图片',
   'img.copySrc': '复制图片地址',
   'img.srcCopied': '已复制图片地址',
+  'img.embeddedSrc': '内嵌图片（base64 随文档保存，无外链地址）',
+  'img.embeddedNoLink': '内嵌图片没有外链地址，数据已随文档保存',
   'img.resize': '拖拽等比缩放（写入 |宽x高| 修饰符）',
   'img.ctxCopyImage': '复制图像',
   'img.ctxOpenDir': '打开图片所在目录',

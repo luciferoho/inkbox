@@ -104,6 +104,26 @@ export function dropLoneBreakInContainers() {
   }
 }
 
+/** 段落尾部硬换行剥离：remark-breaks 把 `\n\n\n`（用户手打空行序列化的产物）
+ *  折叠出的落单换行解析成段尾 break——段尾软换行没有渲染语义，却让即显多出
+ *  一行「假空行」（图片段落贴死下一块变隔着空行、与预览丢弃空白的行为不一致，
+ *  还会诱导点击假空行误触图片 NodeSelection 后按 Backspace 删图）。段中部的
+ *  break 是有意的软换行，不受影响。挂载与等价性（content-equivalence）共用
+ *  本管线，两侧剥离一致 → 打开即不脏自动成立。必须在 remarkBreaks 之后运行。 */
+export function dropTrailingBreak() {
+  return (tree: MdastNode): void => {
+    const walk = (n: MdastNode): void => {
+      if (n.type === 'paragraph' && Array.isArray(n.children) && n.children.length > 0) {
+        while (n.children.length > 0 && n.children[n.children.length - 1].type === 'break') {
+          n.children.pop()
+        }
+      }
+      n.children?.forEach((c) => walk(c))
+    }
+    walk(tree)
+  }
+}
+
 /** 与 WysiwygEditor 的 ctx.update(remarkPluginsCtx) 完全一致的插件序列。
  *  options 字段沿用 milkdown 约定（core 按 plug.plugin 取值 use） */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -113,6 +133,7 @@ export const wysiwygRemarkPlugins: { plugin: any; options: any }[] = [
   { plugin: dropLoneBreakInContainers, options: {} },
   { plugin: dropSplitHeadings, options: {} },
   { plugin: remarkBreaks, options: {} },
+  { plugin: dropTrailingBreak, options: {} },
   // $...$ / $$...$$ → mdast inlineMath/math，由 wysiwyg-math 的 schema 接住
   { plugin: remarkMath, options: {} },
   // 误判护栏：货币/含空格的 $ 对还原为字面文本（与预览管线对齐，roundtrip 无损）

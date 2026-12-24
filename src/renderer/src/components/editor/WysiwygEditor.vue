@@ -2028,18 +2028,29 @@ function onWysiwygFollow(): void {
   })
 }
 
-/** 选中图片的展示地址（工具条地址行;luci-img:// 已解回用户写的路径） */
+/** 选中图片的展示地址（工具条地址行;luci-img:// 已解回用户写的路径）。
+ *  嵌入图（data:）是几 MB 的 base64：地址行显示友好文案，不回传巨串 */
 const elImgSrcFull = computed(() => {
-  const t = elToolbar.value
-  if (!t || t.kind !== 'image') return ''
+  const tb = elToolbar.value
+  if (!tb || tb.kind !== 'image') return ''
   let raw = ''
   withView((view) => {
-    raw = String(view.state.doc.nodeAt(t.pos)?.attrs.src ?? '')
+    raw = String(view.state.doc.nodeAt(tb.pos)?.attrs.src ?? '')
   })
+  if (raw.startsWith('data:')) return t('img.embeddedSrc')
   return luciToDisplaySrc(raw, docDirOf())
 })
 
 async function copyImgSrc(): Promise<void> {
+  const tb = elToolbar.value
+  let raw = ''
+  withView((view) => {
+    raw = String(view.state.doc.nodeAt(tb?.pos ?? 0)?.attrs.src ?? '')
+  })
+  if (raw.startsWith('data:')) {
+    ui.showToast(t('img.embeddedNoLink'))
+    return
+  }
   const text = elImgSrcFull.value
   if (!text) return
   try {

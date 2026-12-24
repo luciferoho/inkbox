@@ -250,6 +250,8 @@ export const en: MsgSchema = {
   'img.delete': 'Delete Image',
   'img.copySrc': 'Copy image address',
   'img.srcCopied': 'Image address copied',
+  'img.embeddedSrc': 'Embedded image (base64 stored with the document, no external URL)',
+  'img.embeddedNoLink': 'Embedded image has no external URL — its data lives in the document',
   'img.resize': 'Drag to resize (writes |WxH| modifier)',
   'img.ctxCopyImage': 'Copy image',
   'img.ctxOpenDir': 'Open image folder',
