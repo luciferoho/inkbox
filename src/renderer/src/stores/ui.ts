@@ -55,7 +55,7 @@ export const useUiStore = defineStore('ui', {
     /* 应用级命令快捷键覆盖（shared/shortcuts 注册表之外用默认值） */
     shortcuts: {} as ShortcutOverrides,
     /* 图床上传（PicGo server 协议）：粘贴/拖拽/插入图片先传图床，失败回退本地 */
-    upload: { enabled: false, server: 'http://127.0.0.1:36677/upload' },
+    upload: { enabled: false, server: 'http://127.0.0.1:36677/upload', embedBase64: false },
     /* Vim 模式（源码/双栏）：动态装卸 vim 键位扩展 */
     vimMode: false,
     /* Vim 插入态（状态栏徽标；SourceEditor 的 updateListener 回报） */
@@ -384,6 +384,11 @@ export const useUiStore = defineStore('ui', {
   async setUpload(patch: Partial<AppConfig['upload']>): Promise<void> {
     this.upload = { ...this.upload, ...patch }
     await window.api.app.setConfig({ upload: { ...this.upload } })
+  },
+  /** 图片落点三选一（设置页 segmented）：default = 文档旁 .assets 目录；
+   *  embed = base64 嵌入文档；picgo = 图床上传。三态由 enabled/embedBase64 两字段互斥表达 */
+  async setUploadMode(mode: 'default' | 'embed' | 'picgo'): Promise<void> {
+    await this.setUpload({ enabled: mode === 'picgo', embedBase64: mode === 'embed' })
   },
   /** Vim 模式开关（全局，跨窗口同步） */
   async setVimMode(v: boolean): Promise<void> {

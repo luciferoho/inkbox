@@ -71,11 +71,12 @@ let seq = 0
 export async function handleImages(files: File[], view: EditorView, drop?: DragEvent): Promise<void> {
   const ui = useUiStore()
   const docs = useDocumentsStore()
-  if (!(await ensureDocSaved())) {
+  // base64 嵌入模式不需要文档路径：未保存文档可直接贴图，跳过「先另存为」门槛
+  if (!ui.upload.embedBase64 && !(await ensureDocSaved())) {
     ui.showToast(t('editor.saveFirstForImage'))
     return
   }
-  const docPath = docs.active!.path as string
+  const docPath = (docs.active!.path as string) ?? ''
   const stamp = new Date()
   const pad = (n: number): string => String(n).padStart(2, '0')
   const ts = `${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}_${pad(
@@ -99,13 +100,15 @@ export async function handleImages(files: File[], view: EditorView, drop?: DragE
     try {
       if (link) {
         const raw = /\]\(([^)\s]+)\)/.exec(link)?.[1]
+        // persistImage 可能改写 alt（嵌入压缩时扩展名 .png → .webp）：一并同步占位 alt
+        const finalAlt = /^!\[(.*)\]\(/.exec(link)?.[1]
         if (raw) {
           const finalSrc = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(raw)
             ? raw
             : toLuciImgUrl(docPath, raw)
           // 先把目标图加载进缓存再换 src：替换瞬间即取即显,不留空白
           await preloadImage(finalSrc)
-          swapSrc(view, (s) => srcEndsWithUid(s, uid), finalSrc)
+          swapSrc(view, (s) => srcEndsWithUid(s, uid), finalSrc, finalAlt)
         } else removePlaceholder(view, uid)
       } else removePlaceholder(view, uid)
     } finally {
@@ -153,7 +156,12 @@ function findImgPos(view: EditorView, m: UploadMask): number | null {
   return found
 }
 
-function swapSrc(view: EditorView, matches: (src: string) => boolean, final: string): void {
+function swapSrc(
+  view: EditorView,
+  matches: (src: string) => boolean,
+  final: string,
+  finalAlt?: string
+): void {
   const found: { pos: number; node: PMNode }[] = []
   view.state.doc.descendants((n, pos) => {
     if (n.type.name === 'image' && matches(n.attrs.src as string)) {
@@ -163,7 +171,11 @@ function swapSrc(view: EditorView, matches: (src: string) => boolean, final: str
   if (!found.length) return
   const tr = view.state.tr
   for (const { pos, node } of found) {
-    tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: final })
+    tr.setNodeMarkup(pos, undefined, {
+      ...node.attrs,
+      src: final,
+      ...(finalAlt !== undefined ? { alt: finalAlt } : {})
+    })
   }
   view.dispatch(tr)
 }
