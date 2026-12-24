@@ -307,6 +307,10 @@ const assocDefaultHint = computed(() => {
 /* ---------- 双栏布局：左侧导航 + 右侧当前分区内容 ---------- */
 type SettingsNav = 'appearance' | 'startup' | 'editor' | 'upload' | 'shortcuts' | 'plugins' | 'about'
 const nav = ref<SettingsNav>('appearance')
+/** 图片落点三选一派生：enabled/embedBase64 两字段互斥，都关 = 默认 .assets */
+const uploadMode = computed<'default' | 'embed' | 'picgo'>(() =>
+  ui.upload.embedBase64 ? 'embed' : ui.upload.enabled ? 'picgo' : 'default'
+)
 const NAVS: { key: SettingsNav; labelKey: string }[] = [
   { key: 'appearance', labelKey: 'settings.navAppearance' },
   { key: 'startup', labelKey: 'settings.navStartup' },
@@ -755,34 +759,48 @@ function checkUpdate(): void {
         <p class="row-hint">{{ $t('settings.enterSplitsHint') }}</p>
       </template>
 
-      <!-- 图床：PicGo server 协议上传 -->
+      <!-- 图片落点三选一：默认 .assets 目录 / base64 嵌入文档 / PicGo 图床上传 -->
       <template v-else-if="nav === 'upload'">
         <h3 class="group-title">{{ $t('settings.gUpload') }}</h3>
         <div class="row">
-          <span class="label">{{ $t('settings.uploadEnabled') }}</span>
-          <button
-            class="switch"
-            role="switch"
-            :aria-checked="ui.upload.enabled"
-            :class="{ on: ui.upload.enabled }"
-            @click="ui.setUpload({ enabled: !ui.upload.enabled })"
-          >
-            <i class="knob" />
-          </button>
+          <span class="label">{{ $t('settings.imageTarget') }}</span>
+          <div class="segmented">
+            <button
+              :class="{ on: uploadMode === 'default' }"
+              @click="ui.setUploadMode('default')"
+            >
+              {{ $t('settings.imgTargetDefault') }}
+            </button>
+            <button
+              :class="{ on: uploadMode === 'embed' }"
+              @click="ui.setUploadMode('embed')"
+            >
+              {{ $t('settings.imgTargetEmbed') }}
+            </button>
+            <button
+              :class="{ on: uploadMode === 'picgo' }"
+              @click="ui.setUploadMode('picgo')"
+            >
+              {{ $t('settings.imgTargetPicgo') }}
+            </button>
+          </div>
         </div>
-        <div class="row">
-          <span class="label">{{ $t('settings.uploadServer') }}</span>
-          <input
-            v-model="ui.upload.server"
-            class="url-input"
-            type="text"
-            spellcheck="false"
-            :disabled="!ui.upload.enabled"
-            :title="$t('settings.uploadServer')"
-            @change="ui.setUpload({ server: ui.upload.server.trim() })"
-          />
-        </div>
-        <p class="row-hint">{{ $t('settings.uploadHint') }}</p>
+        <p v-if="uploadMode === 'default'" class="row-hint">{{ $t('settings.imgTargetDefaultHint') }}</p>
+        <p v-else-if="uploadMode === 'embed'" class="row-hint">{{ $t('settings.imgTargetEmbedHint') }}</p>
+        <template v-else>
+          <div class="row">
+            <span class="label">{{ $t('settings.uploadServer') }}</span>
+            <input
+              v-model="ui.upload.server"
+              class="url-input"
+              type="text"
+              spellcheck="false"
+              :title="$t('settings.uploadServer')"
+              @change="ui.setUpload({ server: ui.upload.server.trim() })"
+            />
+          </div>
+          <p class="row-hint">{{ $t('settings.uploadHint') }}</p>
+        </template>
       </template>
 
       <!-- 快捷键：应用级命令可改键，行内录制 -->

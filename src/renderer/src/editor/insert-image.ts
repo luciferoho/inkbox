@@ -48,11 +48,13 @@ export async function insertImageFiles(
   event?.preventDefault()
 
   const docs = useDocumentsStore()
-  if (!(await ensureDocSaved())) {
-    useUiStore().showToast(t('editor.saveFirstForImage'))
+  const uiStore = useUiStore()
+  // base64 嵌入模式不需要文档路径：未保存文档可直接贴图，跳过「先另存为」门槛
+  if (!uiStore.upload.embedBase64 && !(await ensureDocSaved())) {
+    uiStore.showToast(t('editor.saveFirstForImage'))
     return true
   }
-  const docPath = docs.active!.path as string
+  const docPath = (docs.active!.path as string) ?? ''
   const { assetsDir } = assetsDirFor(docPath)
   const stamp = new Date()
   const pad = (n: number): string => String(n).padStart(2, '0')
@@ -75,7 +77,7 @@ export async function insertImageFiles(
     })
   }
   const ui = useUiStore()
-  if (!ui.upload.enabled && !failed) {
+  if (!ui.upload.enabled && !ui.upload.embedBase64 && !failed) {
     ui.showToast(t('editor.imagesInserted', { n: files.length, dir: assetsDir }))
   }
   return true
@@ -121,11 +123,12 @@ export async function insertImageFromDisk(): Promise<void> {
     ui.showToast(t('editor.imageSaveFailed', { name }))
     return
   }
-  if (!tab.path && !(await ensureDocSaved())) {
+  // base64 嵌入模式不需要文档路径：未保存文档可直接插入，跳过「先另存为」门槛
+  if (!ui.upload.embedBase64 && !tab.path && !(await ensureDocSaved())) {
     ui.showToast(t('editor.saveFirstForImage'))
     return
   }
-  const docPath = docs.active!.path as string
+  const docPath = (docs.active!.path as string) ?? ''
   const type = mimeFromName(name)
   const buf = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
   const target = pickTarget()
@@ -146,7 +149,7 @@ export async function insertImageFromDisk(): Promise<void> {
     if (link) finish(`${link}\n`)
     else finish(null)
   })
-  if (!ui.upload.enabled) {
+  if (!ui.upload.enabled && !ui.upload.embedBase64) {
     ui.showToast(t('editor.imagesInserted', { n: 1, dir: assetsDirFor(docPath).assetsDir }))
   }
   cm.focus()

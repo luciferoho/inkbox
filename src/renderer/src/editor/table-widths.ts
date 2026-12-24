@@ -16,19 +16,6 @@
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import type { EditorView as PmView } from '@milkdown/kit/prose/view'
-import { tableHasMergedCells } from './wysiwyg-table-merge'
-
-/** DOM 层判断：表格是否含合并格（rowspan/colspan）。列宽记忆按「矩形网格」
- *  模型存取，对合并表注入会撑宽表格/错位（实测 1560px 超宽 + 横向滚动条），
- *  全链路禁用：记忆注入、拖拽、边界命中在合并表上一律跳过 */
-function domTableHasMerged(table: HTMLTableElement): boolean {
-  for (const row of Array.from(table.rows)) {
-    for (const cell of Array.from(row.cells)) {
-      if ((cell.colSpan || 1) > 1 || (cell.rowSpan || 1) > 1) return true
-    }
-  }
-  return false
-}
 
 const MAX_ENTRIES = 200
 
@@ -141,7 +128,6 @@ export function widthsFromDom(table: HTMLTableElement): number[] | null {
  *  逐列取整的误差由最后一列吸收：否则多列各自四舍五入会累积出几像素，
  *  下一次拖拽再读回这些宽度，表格就会一路「长胖」并顶破内容列。 */
 export function applyColWidths(table: HTMLTableElement, widths: number[]): void {
-  if (domTableHasMerged(table)) return
   const colCount = domGridColCount(table)
   if (colCount === 0 || widths.length < colCount) return
   const total = Math.round(widths.slice(0, colCount).reduce((a, b) => a + b, 0))
@@ -153,22 +139,36 @@ export function applyColWidths(table: HTMLTableElement, widths: number[]): void 
   table.style.width = `${Math.round(rounded.reduce((a, b) => a + b, 0))}px`
   table.style.minWidth = '0'
   table.style.maxWidth = 'none'
-  // 逐行按 colSpan 展开写宽（行内格子自左向右紧铺，游标累加即网格列起点）：
+  // 逐行按 span 展开写宽：游标扫到被上方 rowspan 占据的网格列要跳过，否则
+  // 中间行的格子会整体左移一格、宽度写错位（当年合并表「撑宽+错位」的根因）。
   // 合并格的宽度 = 跨过的网格列宽之和
   const spanSum = (start: number, n: number): number => {
     let s = 0
     for (let k = start; k < start + n && k < colCount; k++) s += rounded[k]
     return s
   }
-  for (const row of Array.from(table.rows)) {
+  const occupied = new Map<number, Set<number>>()
+  Array.from(table.rows).forEach((row, rowIndex) => {
+    const own = occupied.get(rowIndex) ?? new Set<number>()
+    occupied.set(rowIndex, own)
     let cursor = 0
     for (const cell of Array.from(row.cells)) {
+      while (own.has(cursor)) cursor++
       const colSpan = Math.max(1, cell.colSpan || 1)
+      const rowSpan = Math.max(1, (cell as HTMLTableCellElement).rowSpan || 1)
       const px = `${spanSum(cursor, colSpan)}px`
       if ((cell as HTMLElement).style.width !== px) (cell as HTMLElement).style.width = px
+      for (let rr = rowIndex; rr < rowIndex + rowSpan; rr++) {
+        let set = occupied.get(rr)
+        if (!set) {
+          set = new Set()
+          occupied.set(rr, set)
+        }
+        for (let cc = cursor; cc < cursor + colSpan; cc++) set.add(cc)
+      }
       cursor += colSpan
     }
-  }
+  })
 }
 
 /** 去除注入的列宽（恢复自适应布局） */
@@ -202,7 +202,6 @@ export interface ColBoundaryHit {
  *  colSpan 感知：返回的列号是网格列；合并格内部没有真实分割线（首行单元格外
  *  缘才是边界），合并格左缘命中时调整的是它前一列。 */
 export function hitColumnBoundaryAt(table: HTMLTableElement, x: number, tol = 5): ColBoundaryHit | null {
-  if (domTableHasMerged(table)) return null
   const cols = firstRowGrid(table)
   if (cols.length < 1) return null
   // 内部边界：第 i 个单元格左缘 = 网格列 cols[i].colStart 的左界 → 调整前一列
@@ -339,7 +338,6 @@ export function dragColumnWidth(
 ): boolean {
   const hit = hitColumnBoundaryAt(table, down.clientX)
   if (!hit) return false
-  if (domTableHasMerged(table)) return false
   const col = hit.col
   const measured = widthsFromDom(table)
   if (!measured) return false
@@ -437,8 +435,6 @@ export function createTableWidthsPlugin(getTabId: () => number | string | null):
         state.doc.descendants((node, pos) => {
           if (node.type.name !== 'table') return true
           tableIndex++
-          // 合并表禁用列宽记忆注入：矩形网格模型对合并格错位（撑宽/横向滚动）
-          if (tableHasMergedCells(node)) return false
           const widths = getColWidths(tableKey(tabId, tableIndex, headerKeyOfNode(node)))
           if (!widths || widths.length < 1) return false
           const total = widths.reduce((a, b) => a + b, 0)
@@ -446,9 +442,14 @@ export function createTableWidthsPlugin(getTabId: () => number | string | null):
           decos.push(
             Decoration.node(pos, pos + node.nodeSize, {
               // 这条装饰落在 pm-table-view 的 nodeView 外壳（.luci-table-wrap）上，
-              // 不是内层 <table>：宽度给外壳、max-width 必须保留 100% 封顶，
-              // 否则外壳随表格一起变宽，内容列宽上限失效（表格顶出正文列）。
-              style: `width: ${Math.round(total)}px; max-width: 100%; min-width: 0`,
+              // 不是内层 <table>。不加 max-width:100% 封顶：拖宽突破正文列宽是
+              // 正确行为（出横向滚动），右缘列的总宽上限已由 colDragMaxTotal 在
+              // resizeWidths 数据层钳制；此前这里的 100% 封顶会把总宽钳死在容器，
+              // 拖内部列的增量被布局引擎重新分配（挤压其他列），拖拽不跟手。
+              // data-has-widths 供 CSS 放开合并表表格的 width/max-width:100% 钉死
+              // （wysiwyg.css；无记忆的合并表维持钉死，防长文本撑破内容列）。
+              style: `width: ${Math.round(total)}px; min-width: 0`,
+              'data-has-widths': '1',
             })
           )
           // 合并感知：逐行按单元格 colspan 占据网格列（跨行格标记后续行的占用），

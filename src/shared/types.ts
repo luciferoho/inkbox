@@ -48,6 +48,8 @@ export interface AppConfig {
     enabled: boolean
     /** PicGo 兼容服务端上传接口（PicGo 应用设置里开启 Server 后的地址） */
     server: string
+    /** base64 嵌入模式：图片以 data: 链接直接写入文档，不落 .assets、不传图床（优先级最高） */
+    embedBase64: boolean
   }
   /** 插件（userData/plugins 扫描发现）：disabled = 被用户手动关闭的插件 id，缺省启用 */
   plugins?: {
@@ -161,7 +163,7 @@ export const defaultConfig: AppConfig = {
   openAtLogin: false,
   closeAction: 'quit',
   shortcuts: {},
-  upload: { enabled: false, server: 'http://127.0.0.1:36677/upload' },
+  upload: { enabled: false, server: 'http://127.0.0.1:36677/upload', embedBase64: false },
   vimMode: false,
   plugins: { disabled: [] },
   appearance: { themeCss: '', themeVariant: 'auto', bodyFont: '', codeFont: '' },
