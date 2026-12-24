@@ -65,7 +65,7 @@ function normalizeUpload(raw: unknown): AppConfig['upload'] {
   if (!raw || typeof raw !== 'object') return { ...def }
   const r = raw as Record<string, unknown>
   const server = typeof r.server === 'string' && /^https?:\/\//i.test(r.server.trim()) ? r.server.trim() : def.server
-  return { enabled: r.enabled === true, server }
+  return { enabled: r.enabled === true, server, embedBase64: r.embedBase64 === true }
 }
 
 /** 插件配置：只收字符串 id 列表（被禁用的插件），去重 */

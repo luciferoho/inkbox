@@ -754,12 +754,12 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   return defaultLinkOpen(tokens, idx, options, env, self)
 }
 
-/* 放行 SVG data URI 图片与 file:/// 本地绝对路径图片：img 上下文不执行脚本，
-   CSP 另有兜底；javascript:/vbscript: 等仍由默认策略拦截。file: 放行后由
-   下方图片规则转成 luci-img 协议，预览不直接以 file: 加载 */
+/* 放行 data URI 图片（含 base64 嵌入图与 SVG）与 file:/// 本地绝对路径图片：
+   img 上下文不执行脚本，CSP 另有兜底；javascript:/vbscript: 等仍由默认策略拦截。
+   file: 放行后由下方图片规则转成 luci-img 协议，预览不直接以 file: 加载 */
 const defaultValidateLink = md.validateLink
 md.validateLink = (url: string): boolean => {
-  if (/^data:image\/svg\+xml/i.test(url)) return true
+  if (/^data:image\//i.test(url)) return true
   if (/^file:\/\/\//i.test(url)) return true
   return defaultValidateLink(url)
 }

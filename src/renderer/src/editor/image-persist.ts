@@ -82,10 +82,48 @@ export interface FileEntry {
   type: string
 }
 
+/* ---------- base64 嵌入：大图压缩 ----------
+ * 嵌入模式把图片字节直接写进文档，截图类 PNG 动辄数 MB。超过阈值的大图先
+ * 解码重编成有损 WebP，仅当结果更小时才采用（绝不反向膨胀）；GIF 会丢动画、
+ * SVG 是矢量文本，均跳过；小图保持原始字节不动。 */
+const EMBED_COMPRESS_MIN_BYTES = 128 * 1024
+const EMBED_COMPRESS_QUALITY = 0.85
+
+function compressible(mime: string): boolean {
+  return ['image/png', 'image/jpeg', 'image/webp', 'image/bmp'].includes(mime)
+}
+
+/** 大图 → WebP 重编码；不足阈值、结果没变小或解码失败时返回 null（维持原图） */
+async function compressForEmbed(
+  buf: Uint8Array,
+  mime: string
+): Promise<{ buf: Uint8Array; mime: string } | null> {
+  if (buf.length <= EMBED_COMPRESS_MIN_BYTES || !compressible(mime)) return null
+  try {
+    const bmp = await createImageBitmap(new Blob([buf.slice()], { type: mime }))
+    const canvas = document.createElement('canvas')
+    canvas.width = bmp.width
+    canvas.height = bmp.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(bmp, 0, 0)
+    bmp.close()
+    const out = await new Promise<Blob | null>((res) =>
+      canvas.toBlob(res, 'image/webp', EMBED_COMPRESS_QUALITY)
+    )
+    if (!out || out.size >= buf.length) return null
+    return { buf: new Uint8Array(await out.arrayBuffer()), mime: 'image/webp' }
+  } catch (err) {
+    console.warn('[editor] embed compress failed, keep original:', err)
+    return null
+  }
+}
+
 /**
- * 单张图片落点：开启图床上传先传 PicGo server（成功返回远端链接）；
- * 未开启/失败回退本地 .assets 落盘。null = 两条路都失败（调用方跳过该图）。
- * 失败/成功均以 toast 呈现（imageUploaded/imageUploadFailed/picgoUnreachable/imageSaveFailed）。
+ * 单张图片落点：base64 嵌入模式优先（data: 链接直接进文档，大图自动转 WebP 压缩）；
+ * 否则开启图床上传先传 PicGo server（成功返回远端链接）；
+ * 未开启/失败回退本地 .assets 落盘。null = 后两条路都失败（调用方跳过该图）。
+ * 失败/成功均以 toast 呈现（imageEmbedded/imageUploaded/imageUploadFailed/picgoUnreachable/imageSaveFailed）。
  * 本函数不 reject：上传链路的任何异常都归一化为回退本地,调用方的占位符/遮罩总能收尾。
  */
 export async function persistImage(
@@ -95,6 +133,15 @@ export async function persistImage(
 ): Promise<string | null> {
   const ui = useUiStore()
   const { dir, assetsDir } = assetsDirFor(docPath)
+  // base64 嵌入模式：不落盘、不传图床，data: 链接直接写进 markdown（自包含、可随文档走）
+  if (ui.upload.embedBase64) {
+    const comp = await compressForEmbed(buf, file.type)
+    const name = comp ? file.name.replace(/\.[^.]+$/, '.webp') : file.name
+    const type = comp ? comp.mime : file.type
+    const data = comp ? comp.buf : buf
+    ui.showToast(t('editor.imageEmbedded', { name }))
+    return `![${name}|center](data:${type || 'image/png'};base64,${toBase64(data)})`
+  }
   const name = file.name
   if (ui.upload.enabled) {
     let res: { ok: boolean; url?: string; error?: string; code?: 'unreachable' }
