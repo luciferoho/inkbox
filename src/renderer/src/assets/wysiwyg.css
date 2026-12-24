@@ -2111,3 +2111,18 @@ html:not([data-theme-css]) .wysiwyg-host .luci-prose .fm-block:hover {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   box-shadow: var(--shadow-card);
 }
+
+/* 有列宽记忆的表格（拖拽过/记忆注入，外壳 data-has-widths 由列宽装饰器标记）：
+   放开合并表「width/max-width:100% 钉死」——cell 宽度已由装饰器按网格列精确
+   施加（width:max-content 即各列之和），总宽可超正文列宽、由外壳横向滚动承接；
+   无记忆的合并表维持钉死 100%，防长文本撑破内容列（wysiwyg.css 合并表规则）。
+   外壳 overflow 同步放开（合并表外壳 overflow:hidden 是圆角裁边需要，
+   出现横向滚动时让用户能滚到超宽区域） */
+html:not([data-theme-css]) .wysiwyg-host .luci-prose .luci-table-wrap[data-has-widths],
+html[data-theme-css] .wysiwyg-host .luci-prose .luci-table-wrap[data-has-widths] {
+  overflow-x: auto;
+}
+.wysiwyg-host .luci-prose .luci-table-wrap[data-has-widths] > table {
+  width: max-content;
+  max-width: none;
+}
