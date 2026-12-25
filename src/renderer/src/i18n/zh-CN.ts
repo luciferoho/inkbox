@@ -243,6 +243,7 @@ export const zh = {
   'block.insertImage': '插入图片（复制到文档旁的 .assets）',
 
   // 图片修饰（工具条图片上下文）
+  'img.zoom': '放大查看',
   'img.wider': '加宽 10%',
   'img.narrower': '缩窄 10%',
   'img.alignLeft': '居左',
