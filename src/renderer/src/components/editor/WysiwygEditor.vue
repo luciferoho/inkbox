@@ -2068,6 +2068,19 @@ async function copyImgSrc(): Promise<void> {
   ui.showToast(t('img.srcCopied'))
 }
 
+/* ---------- 图片放大查看（工具条按钮）：复用全局 ImageViewer（与预览模式点图同款，
+ * 滚轮锚点缩放/拖拽平移/双击复位/Esc 关闭）。src 用节点原始属性
+ * （luci-img://、data:、https 都能直接喂 img） */
+function elImageZoom(): void {
+  const tb = elToolbar.value
+  let src = ''
+  withView((view) => {
+    src = String(view.state.doc.nodeAt(tb?.pos ?? 0)?.attrs.src ?? '')
+  })
+  if (!src) return
+  ui.viewerImage = src
+}
+
 /* ---------- 图片悬浮地址提示：贴图片下缘内侧,不遮挡正文 ---------- */
 
 const imgTip = ref<{ x: number; y: number; w: number; text: string } | null>(null)
@@ -3945,6 +3958,10 @@ watch(
             </button>
           </div>
           <div class="et-row">
+            <button :title="$t('img.zoom')" @click="elImageZoom">
+              <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="6" cy="6" r="4"/><path d="M9.2 9.2 12.5 12.5M6 4.2v3.6M4.2 6h3.6"/></svg>
+            </button>
+            <i class="et-sep" />
             <button :title="$t('img.wider')" @click="elImageMods((c) => stepWidth(c, 1))">
             <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="3" width="11" height="8" rx="1.5"/><path d="M7 5.5v3M5.75 6.75 7 5.5l1.25 1.25"/></svg>
           </button>

@@ -241,6 +241,7 @@ export const en: MsgSchema = {
   'block.insertImage': 'Insert image (copied into .assets next to the document)',
 
   // Image modifiers (toolbar image context)
+  'img.zoom': 'View larger',
   'img.wider': 'Widen 10%',
   'img.narrower': 'Narrow 10%',
   'img.alignLeft': 'Align left',
